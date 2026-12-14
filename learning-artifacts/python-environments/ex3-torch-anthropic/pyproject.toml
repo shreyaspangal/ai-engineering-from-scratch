@@ -1,0 +1,19 @@
+[project]
+name = "torch-anthropic-demo"
+version = "0.1.0"
+description = "Exercise 3: a project that needs PyTorch and the Anthropic SDK"
+requires-python = ">=3.11"
+dependencies = [
+    "torch>=2.4",
+    "anthropic>=0.40",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/torch_anthropic_demo"]
