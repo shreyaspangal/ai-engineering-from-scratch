@@ -195,8 +195,9 @@ Check where your packages go:
 
 ```bash
 which python       # should show .venv/bin/python, not /usr/bin/python
-which pip           # should show .venv/bin/pip
 ```
+
+`which pip` depends on how you made the environment. A `python3 -m venv` environment ships its own pip, so `which pip` shows `.venv/bin/pip`. A `uv venv` environment ships no `pip` by default, so `which pip` falls through to whatever pip comes next on your `PATH`, often a system or conda pip that installs into the wrong place. In a uv environment, install with `uv pip install`, which targets the active `.venv`. In either kind, `python -m pip` always targets the Python that `which python` shows.
 
 ### 2. Mixing pip and conda
 
