@@ -940,6 +940,17 @@ function buildSeoManifests(phases, certifications, learningPaths = []) {
     certificationEntryByPath.set(entry.path, entry);
   }
   const certificationRouteAssigned = new Set();
+  for (const program of programsById.values()) {
+    const route = (Array.isArray(program.sharedLessons) ? program.sharedLessons : [])
+      .map(lessonPath => certificationEntryByPath.get(lessonPath))
+      .filter(entry => entry && entry.context.programId === program.id);
+    for (let index = 0; index < route.length; index++) {
+      const entry = route[index];
+      entry.previous = lessonLink(route[index - 1]);
+      entry.next = lessonLink(route[index + 1]);
+      certificationRouteAssigned.add(entry.path);
+    }
+  }
   for (const track of certifications.tracks || []) {
     const route = (track.lessons || [])
       .map(ref => certificationEntryByPath.get(ref && ref.path))
@@ -1120,11 +1131,12 @@ function renderCatalogDiscovery(phases, lessonManifest) {
   return rows.join('\n');
 }
 
-function renderCertificationTrackDiscovery(track, certificationManifest) {
+function renderCertificationTrackDiscovery(track, certificationManifest, hasSharedRoute) {
   const seo = certificationManifest.tracks[track.id];
   if (!seo) return '';
+  const trackQuery = hasSharedRoute ? '&track=' + encodeURIComponent(track.id) : '';
   const links = seo.lessons.map(lesson =>
-    `                <li><a href="${htmlEscape(lessonHref(lesson.path))}">${htmlEscape(lesson.title)}</a></li>`
+    `                <li><a href="${htmlEscape(lessonHref(lesson.path) + trackQuery)}">${htmlEscape(lesson.title)}</a></li>`
   ).join('\n');
   return `            <article class="cert-track-card" data-generated-discovery="certification">\n` +
     `              <h3><a href="${htmlEscape(certificationHref(track.id))}">${htmlEscape(seo.title)}</a></h3>\n` +
@@ -1137,27 +1149,46 @@ function renderCertificationProgramLinks(program) {
   const label = program.shortName || program.name;
   const links = [];
   if (program.learnerGuidePath) {
-    links.push(`<a class="cert-action secondary" href="${htmlEscape(GITHUB_BLOB_BASE + program.learnerGuidePath)}" target="_blank" rel="noopener" aria-label="${htmlEscape(`Learn ${label} with an AI tutor on GitHub, opens in a new tab`)}">Learn with an AI tutor on GitHub</a>`);
+    const action = program.status === 'planned' ? 'Read the onboarding guide' : 'Study with a GitHub tutor';
+    const accessLabel = `${action} for ${label} (opens in a new tab)`;
+    links.push(`<a class="cert-action secondary" href="${htmlEscape(GITHUB_BLOB_BASE + program.learnerGuidePath)}" target="_blank" rel="noopener" aria-label="${htmlEscape(accessLabel)}">${action}</a>`);
   }
   if (program.tutorSkillPath) {
-    links.push(`<a class="cert-action secondary" href="${htmlEscape(GITHUB_BLOB_BASE + program.tutorSkillPath)}" target="_blank" rel="noopener" aria-label="${htmlEscape(`Read the ${label} tutor skill on GitHub, opens in a new tab`)}">Read the tutor skill</a>`);
+    links.push(`<a class="cert-action secondary" href="${htmlEscape(GITHUB_BLOB_BASE + program.tutorSkillPath)}" target="_blank" rel="noopener" aria-label="${htmlEscape(`Read the tutor skill for ${label} on GitHub (opens in a new tab)`)}">Read the tutor skill</a>`);
   }
   return links.length ? `          <div class="cert-track-hero-actions cert-program-actions">${links.join('')}</div>\n` : '';
 }
 
 function renderCertificationDiscovery(certifications, certificationManifest) {
   return (certifications.programs || []).map(program => {
+    const sharedLessons = Array.isArray(program.sharedLessons) ? program.sharedLessons : [];
     const cards = (certifications.tracks || [])
       .filter(track => track.programId === program.id)
-      .map(track => renderCertificationTrackDiscovery(track, certificationManifest))
+      .map(track => renderCertificationTrackDiscovery(track, certificationManifest, sharedLessons.length > 0))
       .filter(Boolean)
       .join('\n');
-    if (!cards) return '';
+    if (!cards && program.status !== 'planned') return '';
     const headingId = `certProgram-${program.id}`;
+    const sourceLinks = (program.status === 'planned' || Array.isArray(program.sharedLessons)) && Array.isArray(program.officialLinks)
+      ? program.officialLinks.filter(link => link && link.url).map(link =>
+        `<a href="${htmlEscape(link.url)}" target="_blank" rel="noopener">${htmlEscape(link.label || 'Official source')} ↗</a>`
+      ).join('')
+      : '';
+    const sources = program.accessNotice && sourceLinks
+      ? `          <aside class="cert-access-notice" aria-label="${htmlEscape((program.shortName || program.name || 'Certification') + ' official exam access')}"><div><strong>${htmlEscape(program.accessNoticeTitle || 'Official exam access')}</strong><p>${htmlEscape(program.accessNotice)}</p></div><div class="cert-source-links" aria-label="Official certification sources">${sourceLinks}</div></aside>\n`
+      : '';
+    const foundationPaths = program.sharedLessons || (program.status === 'planned' ? program.plannedLessons : null);
+    const foundations = Array.isArray(foundationPaths)
+      ? foundationPaths.map(lessonPath => (certifications.lessonsByPath || {})[lessonPath])
+        .filter(lesson => lesson && lesson.programId === program.id)
+        .map(lesson => `<li><a href="${htmlEscape(lessonHref(lesson.path))}">${htmlEscape(lesson.name)}</a></li>`).join('')
+      : '';
     return `        <section class="cert-container cert-section cert-program-section" data-generated-discovery="certification-program" aria-labelledby="${htmlEscape(headingId)}">\n` +
       `          <div class="cert-section-heading"><div><div class="cert-eyebrow">${htmlEscape(program.provider || 'Certification program')}</div><h2 id="${htmlEscape(headingId)}">${htmlEscape(program.name || program.id)}</h2></div><p>${htmlEscape(program.summary || '')}</p></div>\n` +
+      sources +
       renderCertificationProgramLinks(program) +
-      `          <div class="cert-track-grid">\n${cards}\n          </div>\n` +
+      (foundations ? `          <h3>Shared foundations</h3><ol>${foundations}</ol>\n` : '') +
+      (cards ? `          <div class="cert-track-grid">\n${cards}\n          </div>\n` : '') +
       `        </section>`;
   }).filter(Boolean).join('\n');
 }
@@ -1713,11 +1744,21 @@ function parseCertificationProgram(programDir) {
   return { program, tracks, lessonsByPath, assessmentsById };
 }
 
+function certificationCatalog({ programs, tracks, lessonsByPath }) {
+  const lessons = Object.entries(lessonsByPath).map(([path, lesson]) => {
+    const { programId, name, summary, keywords, type, languages } = lesson;
+    return [path, { path, programId, name, summary, keywords, type, languages }];
+  });
+  return { programs, tracks, lessonsByPath: Object.fromEntries(lessons) };
+}
+
 function writeCertificationData(certifications) {
   const output = `// Auto-generated by build.js from certifications/ — do not edit manually.\n` +
     `// Last built: ${new Date().toISOString()}\n\n` +
     `const CERTIFICATIONS = ${JSON.stringify(certifications, null, 2)};\n`;
   fs.writeFileSync(CERTIFICATION_OUTPUT_PATH, output, 'utf8');
+  const catalog = certificationCatalog(certifications);
+  fs.writeFileSync(path.join(__dirname, 'certification-catalog.js'), `const CERTIFICATIONS = ${JSON.stringify(catalog)};\n`);
   console.log(`   wrote certification-data.js (${certifications.tracks.length} tracks)`);
 }
 
@@ -2369,7 +2410,11 @@ const ARTIFACTS = ${JSON.stringify(artifacts, null, 2)};
     phases: phases.length,
     updated: Object.values(seoManifests.lessonManifest.lessons).map(entry => entry.dateModified || '').sort().pop() || '',
   });
-  syncCourseFacts(facts);
+  syncCourseFacts({
+    ...facts,
+    'glossary-terms': String(glossaryTerms.length),
+    'glossary-categories': String(new Set(glossaryTerms.map(term => term.category)).size),
+  });
   writeSponsorsPage();
   writeLandscape();
   syncCertificationStats(certifications);
@@ -2769,7 +2814,7 @@ function syncReadme(lessons) {
 
 // ─── Keep marketing counts in sync (single source of truth = this build) ──
 function syncCourseFacts(facts, siteDir = __dirname) {
-  for (const name of ['index.html', 'about.html', 'catalog.html']) {
+  for (const name of ['index.html', 'about.html', 'catalog.html', 'glossary.html']) {
     const file = path.join(siteDir, name);
     if (!fs.existsSync(file)) continue;
     const before = fs.readFileSync(file, 'utf8');
@@ -2817,6 +2862,7 @@ module.exports = {
   writeLanguageSitemaps,
   canonicalCertificationUrl,
   canonicalLessonUrl,
+  certificationCatalog,
   certificationStats,
   githubSourceUrl,
   sourceRepository,

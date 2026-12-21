@@ -35,6 +35,22 @@ const {
 const { layout, renderCard, renderPixels } = require('../lib/og-render');
 const { PAGES, lessonCard, pageCard, trackCard } = require('../lib/og-cards');
 
+test('CloudOps practice records and capstone render as clickable links', () => {
+  const { parseMd } = require('./lesson-markdown');
+  const root = path.join(__dirname, '..');
+  const track = require('../certifications/aws/tracks/soa-c03.json');
+  const capstone = track.lessons.find(lesson => lesson.role === 'capstone').path;
+  const capstoneLink = 'https://aiengineeringfromscratch.com/lesson?path=' + capstone;
+  for (const lesson of track.lessons) {
+    const artifact = lesson.path + '/outputs/decision-record.md';
+    const artifactLink = 'https://github.com/rohitg00/ai-engineering-from-scratch/blob/main/' + artifact;
+    const html = parseMd(fs.readFileSync(path.join(root, lesson.path, 'docs/en.md'), 'utf8'));
+    assert.ok(fs.existsSync(path.join(root, artifact)), artifact);
+    assert.ok(html.includes('<a href="' + artifactLink + '"'), lesson.path);
+    if (lesson.path !== capstone) assert.ok(html.includes('<a href="' + capstoneLink + '"'), lesson.path);
+  }
+});
+
 function loadContentSource(options = {}) {
   const context = {
     URL,
@@ -202,6 +218,77 @@ function createMcpTestDom() {
 
   return { document, el, findAll };
 }
+
+test('PCA single-select answer keys are balanced and not periodic', () => {
+  const certifications = parseCertifications();
+  const track = certifications.tracks.find(item => item.id === 'google-pca');
+  const banks = [
+    ...track.assessments.map(ref => certifications.assessmentsById[ref.id]),
+    ...track.lessons.map(ref => certifications.lessonsByPath[ref.path].quiz),
+  ];
+  for (const bank of banks) {
+    const key = bank.questions
+      .filter(question => question.type !== 'multiple')
+      .map(question => Array.isArray(question.correct) ? question.correct[0] : question.correct);
+    const counts = [0, 1, 2, 3].map(position => key.filter(item => item === position).length);
+    const label = bank.id || bank.lesson;
+    assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, label);
+    for (const period of [1, 2, 3, 4]) {
+      assert.ok(key.some((position, index) => position !== key[index % period]), label + ': period ' + period);
+    }
+  }
+});
+
+test('PCA figures select the cheapest eligible option and react to independent limits', () => {
+  const dom = createMcpTestDom();
+  const controls = {};
+  const figures = {};
+  const window = {
+    LF: {
+      el(tag, attrs, children) {
+        const node = dom.el(tag, attrs, children);
+        node.classList = { toggle() {} };
+        return node;
+      },
+      svgEl: dom.el,
+      slider(state, key) {
+        controls[key] = value => {
+          state[key] = value;
+          state._render();
+        };
+        return dom.el('input');
+      },
+      register(entries) { Object.assign(figures, entries); },
+    },
+  };
+  const source = path.join(__dirname, 'figures-google-certifications.js');
+  vm.runInNewContext(fs.readFileSync(source, 'utf8'), { window, document: dom.document });
+  const pca = require('../certifications/google/tracks/pca.json');
+  for (const lesson of pca.lessons) {
+    const slug = path.basename(lesson.path);
+    const fixture = require(path.join(__dirname, '..', lesson.path, 'outputs/decision.json'));
+    const byCost = fixture.options.slice().sort((a, b) => a.monthly_usd - b.monthly_usd);
+    const cheap = byCost[0];
+    const expensive = byCost[byCost.length - 1];
+    const eligible = byCost.find(option =>
+      option.observation <= fixture.limit && option.monthly_usd <= fixture.monthly_budget_usd);
+    const host = dom.el('div');
+    figures['google-' + slug](host);
+    const selected = () => dom.findAll(host, node => node.className === 'cf-status')[0].innerHTML.split('<small>')[0];
+    const svg = dom.findAll(host, node => node.tagName === 'SVG')[0];
+    const children = svg.childNodes.length;
+    assert.equal(selected(), eligible ? eligible.name : 'No eligible design', slug);
+    controls.budget(cheap.monthly_usd - 100);
+    assert.equal(selected(), 'No eligible design', slug);
+    controls.budget(cheap.monthly_usd);
+    assert.equal(selected(), cheap.observation <= fixture.limit ? cheap.name : 'No eligible design', slug);
+    controls.limit(cheap.observation);
+    assert.equal(selected(), cheap.name, slug);
+    controls.budget(expensive.monthly_usd);
+    assert.equal(selected(), cheap.name, slug);
+    assert.equal(svg.childNodes.length, children, slug);
+  }
+});
 
 function loadMcpLabLogic() {
   const file = path.join(__dirname, 'figures-mcp.js');
@@ -466,7 +553,7 @@ test('shared site asset families use the expected cache keys on every page', () 
   const styleRelease = '20261208a';
   const navigationRelease = '20261207a';
   const narrationRelease = '20260829a';
-  const homepageRelease = '20261114a';
+  const homepageRelease = '20261212a';
   const pages = [
     'about.html',
     'assessment.html',
@@ -503,13 +590,66 @@ test('shared site asset families use the expected cache keys on every page', () 
     }
   }
 
-  assert.equal(versionFor(sourceFor('index.html'), 'app.js'), homepageRelease);
+  for (const asset of ['app.js', 'descent.js', 'course-home.css']) {
+    assert.equal(versionFor(sourceFor('index.html'), asset), homepageRelease);
+  }
   assert.equal(versionFor(sourceFor('roadmap.html'), 'roadmap.css'), release);
   assert.equal(versionFor(sourceFor('roadmap.html'), 'roadmap.js'), release);
   assert.match(
     fs.readFileSync(path.join(__dirname, 'header.js'), 'utf8'),
     new RegExp(`NARRATION_VERSION = '${narrationRelease}'`)
   );
+});
+
+test('AWS shared-core lessons keep their own order without an explicit track', () => {
+  const certs = parseCertifications();
+  const aws = certs.programs.find(program => program.id === 'aws-certifications');
+  const devops = certs.tracks.find(track => track.id === 'aws-dop-c02');
+  const lessonPath = 'certifications/aws/lessons/05-teardown-and-evidence';
+  const lessonHtml = fs.readFileSync(path.join(__dirname, 'lesson.html'), 'utf8');
+  const initialize = lessonHtml.match(/^      function initializeLessonData\(\) \{[\s\S]*?^      \}/m);
+  assert.ok(initialize);
+
+  function neighbors(requestedTrackId) {
+    const context = {
+      lessonPath,
+      requestedTrackId,
+      originatingTrackId: '',
+      flatLessons: [],
+      document: { documentElement: {}, getElementById: () => null },
+      certificationData: () => certs,
+      findCertificationTrack: id => certs.tracks.find(track => track.id === id),
+      certificationTrackContains: (track, lesson) => track.lessons.some(ref => ref.path === lesson),
+      certificationRefPath: ref => typeof ref === 'string' ? ref : ref.path,
+      syncCertificationQuizProgressVersion: () => {},
+    };
+    vm.runInNewContext(initialize[0] + '\ninitializeLessonData();', context);
+    return context.flatLessons.slice(context.currentLessonIndex - 1, context.currentLessonIndex + 2).map(lesson => lesson.path);
+  }
+
+  const coreIndex = aws.sharedLessons.indexOf(lessonPath);
+  assert.deepEqual(neighbors(''), aws.sharedLessons.slice(coreIndex - 1, coreIndex + 2));
+  const devopsIndex = devops.lessons.findIndex(ref => ref.path === lessonPath);
+  assert.deepEqual(neighbors(devops.id), devops.lessons.slice(devopsIndex - 1, devopsIndex + 2).map(ref => ref.path));
+});
+
+test('AWS DevOps answer positions do not repeat a fixed cycle', () => {
+  const root = path.resolve(__dirname, '..');
+  const track = parseCertifications().tracks.find(entry => entry.id === 'aws-dop-c02');
+  const banks = [
+    ...track.assessments.map(entry => entry.path),
+    ...track.lessons.filter(entry => /\/2[23]\d-/.test(entry.path)).map(entry => entry.path + '/quiz.json'),
+  ];
+  assert.equal(banks.length, 16);
+  for (const bank of banks) {
+    const { questions } = JSON.parse(fs.readFileSync(path.join(root, bank), 'utf8'));
+    for (const size of [1, 2]) {
+      const keys = questions.map(question => [question.correct].flat()).filter(key => key.length === size).map(String);
+      if (!keys.length) continue;
+      const period = size === 1 ? 4 : 6;
+      assert.ok(keys.slice(period).some((key, i) => key !== keys[i]), `${bank} repeats its first ${period} answer positions`);
+    }
+  }
 });
 
 test('build-time SEO manifests cover every readable lesson and expose canonical no-JavaScript discovery links', () => {
@@ -536,15 +676,128 @@ test('build-time SEO manifests cover every readable lesson and expose canonical 
   assert.equal(certificationManifest.version, 1);
   assert.deepEqual(
     certifications.programs.map(program => program.id).sort(),
-    ['claude-certifications', 'mcpa-certification']
+    ['aws-certifications', 'claude-certifications', 'google-certifications', 'mcpa-certification']
   );
   const programsById = new Map(certifications.programs.map(program => [program.id, program]));
+  const practitioner = certifications.tracks.find(track => track.id === 'aws-aif-c01');
+  assert.ok(practitioner);
+  assert.deepEqual(practitioner.domains.map(domain => domain.weight), [20, 24, 28, 14, 14]);
+  assert.equal(practitioner.lessons.filter(lesson => lesson.required).length, 15);
+  assert.match(practitioner.lessons.at(-1).path, /54-ai-practitioner-capstone$/);
+  const securityControls = certifications.assessmentsById['aws-aif-c01-mock-01'].questions
+    .find(question => question.id === 'aws-aif-c01-mock-01-015');
+  assert.equal(securityControls.type, 'multiple');
+  assert.deepEqual(new Set(securityControls.correct.map(index => securityControls.options[index])), new Set([
+    'An authorization check on retrieval',
+    'A sensitive-information filter',
+  ]));
+  const google = programsById.get('google-certifications');
+  assert.equal(google.status, undefined);
+  assert.equal(google.tutorSkillPath, 'skills/google-certification/SKILL.md');
+  assert.ok(certifications.tracks.some(track => track.id === 'google-gai-l'));
+  assert.ok(certifications.tracks.some(track => track.id === 'google-paa'));
+  const ace = certifications.tracks.find(track => track.id === 'google-ace');
+  assert.ok(ace);
+  assert.deepEqual(ace.domains.map(domain => domain.weight), [20, 30, 30, 20]);
+  assert.equal(ace.lessons.filter(lesson => lesson.required).length, 7);
+  assert.match(ace.lessons.at(-1).path, /46-cloud-run-mcp-service-capstone$/);
+  const saa = certifications.tracks.find(track => track.id === 'aws-saa-c03');
+  assert.equal(saa.programId, 'aws-certifications');
+  assert.deepEqual(saa.domains.map(domain => domain.weight), [30, 26, 24, 20]);
+  assert.equal(saa.lessons.length, 29);
+  assert.match(saa.lessons.at(-1).path, /121-mcp-service-capstone$/);
+  const saaMock = certifications.assessmentsById['aws-saa-c03-mock-01'];
+  assert.equal(saaMock.timeLimitMinutes, 130);
+  for (const question of saaMock.questions.filter(question => question.type === 'multiple')) {
+    assert.ok(question.options.length >= 5, question.id);
+  }
+  assert.deepEqual(
+    saa.domains.map(domain => saaMock.questions.filter(question => question.domain === domain.id).length),
+    [20, 16, 16, 13]
+  );
+  const saaBanks = [
+    saaMock.questions,
+    certifications.assessmentsById['aws-saa-c03-diagnostic'].questions,
+    ...saa.lessons.filter(lesson => /\/1\d\d-/.test(lesson.path))
+      .map(lesson => certifications.lessonsByPath[lesson.path].quiz.questions),
+  ];
+  for (const questions of saaBanks) {
+    const singles = questions.map(question => [question.correct].flat())
+      .filter(indices => indices.length === 1).map(indices => indices[0]);
+    const counts = [0, 1, 2, 3].map(index => singles.filter(answer => answer === index).length);
+    assert.ok(Math.max(...counts) - Math.min(...counts) <= 1);
+    assert.ok(singles.slice(4).some((answer, index) => answer !== singles[index]), 'answer positions repeat every four questions');
+  }
+  const devops = certifications.tracks.find(track => track.id === 'aws-dop-c02');
+  assert.ok(devops);
+  assert.equal(devops.programId, 'aws-certifications');
+  assert.deepEqual(devops.domains.map(domain => domain.weight), [22, 17, 15, 15, 14, 17]);
+  assert.equal(devops.exam.guideVersion, '1.6');
+  assert.equal(devops.lessons.filter(lesson => lesson.required).length, 21);
+  assert.match(devops.lessons.at(-1).path, /233-devops-release-capstone$/);
+  assert.equal(expectedCertificationPaths.filter(lessonPath => lessonPath.startsWith('certifications/google/lessons/')).length, 69);
+  const pca = certifications.tracks.find(track => track.id === 'google-pca');
+  assert.equal(pca.exam.questionCount, '50–60');
+  assert.deepEqual(pca.lessons.map(ref => ref.path.split('/').at(-1).slice(0, 2)), ['60', '61', '62', '63', '64', '65', '66']);
+  assert.deepEqual(pca.domains.map(domain => domain.weight), [25, 17.5, 17.5, 15, 12.5, 12.5]);
+  const pcaMock = certifications.assessmentsById['google-pca-mock-01'];
+  assert.equal(pcaMock.questions.length, 56);
+  assert.equal(pcaMock.timeLimitMinutes, 120);
+  for (const caseName of ['Alder Cold Chain', 'Bramble Transit']) {
+    assert.equal(pcaMock.questions.filter(question => question.prompt.startsWith(caseName + ':')).length, 7);
+  }
+  const cloudOps = certifications.tracks.find(track => track.id === 'aws-soa-c03');
+  assert.ok(cloudOps);
+  assert.deepEqual(cloudOps.domains.map(domain => domain.weight), [22, 22, 22, 16, 18]);
+  assert.equal(cloudOps.lessons.filter(lesson => lesson.required).length, 12);
+  assert.match(cloudOps.lessons.at(-1).path, /219-cloudops-incident-capstone$/);
+  assert.equal(certifications.assessmentsById['aws-soa-c03-mock-01'].questions.length, 65);
+  const pmle = certifications.tracks.find(track => track.id === 'google-pmle');
+  assert.ok(pmle);
+  assert.deepEqual(pmle.domains.map(domain => domain.weight), [13, 16, 21, 20, 18, 13]);
+  assert.equal(pmle.lessons.filter(lesson => lesson.required).length, 8);
+  assert.match(pmle.lessons.at(-1).path, /87-ml-release-capstone$/);
+  const googleDevOps = certifications.tracks.find(track => track.id === 'google-devops');
+  assert.ok(googleDevOps);
+  assert.deepEqual(googleDevOps.domains.map(domain => domain.weight), [18, 30, 18, 22, 12]);
+  assert.equal(googleDevOps.lessons.filter(lesson => lesson.required).length, 7);
+  assert.match(googleDevOps.lessons.at(-1).path, /119-devops-release-capstone$/);
+  const pde = certifications.tracks.find(track => track.id === 'google-pde');
+  assert.ok(pde);
+  assert.deepEqual(pde.domains.map(domain => domain.weight), [22, 25, 20, 15, 18]);
+  assert.equal(pde.lessons.filter(lesson => lesson.required).length, 10);
+  assert.match(pde.lessons.at(-1).path, /139-data-platform-capstone$/);
+  for (const lesson of pde.lessons.filter(lesson => lesson.required)) {
+    const quiz = JSON.parse(fs.readFileSync(path.join(root, lesson.path, 'quiz.json'), 'utf8'));
+    const positions = quiz.questions.map(question => question.correct);
+    assert.ok(positions.slice(4).some((position, index) => position !== positions[index]), lesson.path);
+  }
+  assert.equal(certifications.assessmentsById['google-pde-diagnostic'].questions.length, 12);
+  assert.equal(certifications.assessmentsById['google-pde-mock-01'].questions.length, 50);
+  for (const id of ['google-pde-diagnostic', 'google-pde-mock-01']) {
+    const positions = certifications.assessmentsById[id].questions
+      .filter(question => question.correct.length === 1)
+      .map(question => question.correct[0]);
+    assert.ok(positions.slice(4).some((position, index) => position !== positions[index]), id);
+  }
   for (const track of certifications.tracks) assert.ok(programsById.has(track.programId), `${track.id} has no program`);
   for (const lesson of Object.values(certifications.lessonsByPath)) {
     assert.ok(programsById.has(lesson.programId), `${lesson.path} has no program`);
     assert.ok(lesson.path.startsWith(`${programsById.get(lesson.programId).directory}/lessons/`));
   }
   assert.ok(certifications.tracks.some(track => track.id === 'mcpa-f'));
+  const sap = certifications.tracks.find(track => track.id === 'aws-sap-c03');
+  assert.ok(sap);
+  assert.deepEqual(sap.domains.map(domain => domain.weight), [25, 25, 15, 15, 20]);
+  assert.deepEqual(sap.assessments.map(assessment => assessment.questionCount), [15, 75]);
+  for (const assessment of sap.assessments) {
+    const positions = certifications.assessmentsById[assessment.id].questions
+      .filter(question => question.type === 'single')
+      .map(question => question.correct[0]);
+    assert.ok(positions.some((position, index) => index >= 4 && position !== positions[index - 4]),
+      `${assessment.id} repeats a four-position answer cycle`);
+  }
+  assert.match(sap.lessons.at(-1).path, /167-solution-architecture-packet$/);
   assert.ok(expectedCertificationPaths.some(lessonPath => lessonPath.startsWith('certifications/mcpa/lessons/')));
   assert.equal(Object.keys(certificationManifest.tracks).length, certifications.tracks.length);
 
@@ -657,6 +910,15 @@ test('build-time SEO manifests cover every readable lesson and expose canonical 
   const phaseHubs = new Set(expectedCoursePaths.map(lessonPath => '/phase/' + lessonPath.split('/')[1].replace(/^\d+-/, '')));
   assert.deepEqual(new Set(Array.from(catalogDiscovery.matchAll(/data-generated-discovery="phase"><th[^>]*><a href="([^"]+)"/g), match => match[1])), phaseHubs);
   assert.equal((certificationDiscovery.match(/href="certification\?id=/g) || []).length, certifications.tracks.length);
+  for (const track of certifications.tracks) {
+    const card = certificationDiscovery.split(`href="certification?id=${encodeURIComponent(track.id)}"`)[1].split('</article>')[0];
+    const links = Array.from(card.matchAll(/href="(lesson\?path=[^"]+)"/g), match => match[1]);
+    const trackQuery = programsById.get(track.programId).sharedLessons?.length
+      ? `&amp;track=${encodeURIComponent(track.id)}` : '';
+    assert.deepEqual(links, certificationManifest.tracks[track.id].lessons.map(
+      lesson => `lesson?path=${encodeURIComponent(lesson.path)}${trackQuery}`
+    ), track.id);
+  }
   assert.equal(
     (certificationDiscovery.match(/data-generated-discovery="certification-program"/g) || []).length,
     certifications.programs.length
@@ -664,6 +926,39 @@ test('build-time SEO manifests cover every readable lesson and expose canonical 
   for (const program of certifications.programs) {
     assert.ok(certificationDiscovery.includes(program.learnerGuidePath), `${program.id} discovery lacks its learner guide`);
   }
+  const awsDiscovery = certificationDiscovery.split('id="certProgram-aws-certifications"')[1].split('</section>')[0];
+  const awsFoundations = programsById.get('aws-certifications').sharedLessons;
+  const bareFoundations = awsDiscovery.split('<h3>Shared foundations</h3>')[1].split('</ol>')[0];
+  for (const lessonPath of awsFoundations) {
+    assert.ok(bareFoundations.includes('href="lesson?path=' + encodeURIComponent(lessonPath) + '"'), lessonPath);
+  }
+  const lastSaaFoundation = lessonManifest.lessons[awsFoundations[5]];
+  assert.equal(lastSaaFoundation.next.path, awsFoundations[6]);
+  assert.equal(lastSaaFoundation.navigationByTrack['aws-saa-c03'].next.path, awsFoundations[9]);
+  const saaRoute = certifications.tracks.find(track => track.id === 'aws-saa-c03').lessons;
+  for (const { path: lessonPath } of saaRoute) {
+    assert.ok(awsDiscovery.includes('href="lesson?path=' + encodeURIComponent(lessonPath) + '&amp;track=aws-saa-c03"'), lessonPath);
+  }
+  const firstSaaLesson = lessonManifest.lessons[saaRoute[7].path];
+  const priorSaaLesson = firstSaaLesson.navigationByTrack['aws-saa-c03'].previous;
+  assert.equal(priorSaaLesson.path, awsFoundations[9]);
+  assert.equal(lessonManifest.lessons[priorSaaLesson.path].navigationByTrack['aws-saa-c03'].next.path, firstSaaLesson.path);
+  const aipTrack = certifications.tracks.find(track => track.id === 'aws-aip');
+  assert.equal(aipTrack.lessons.length, 40);
+  assert.equal(lastSaaFoundation.navigationByTrack[aipTrack.id].next.path, awsFoundations[6]);
+  assert.match(awsDiscovery, /href="certification\?id=aws-aip"/);
+  for (const { path: lessonPath } of aipTrack.lessons) {
+    assert.ok(awsDiscovery.includes('href="lesson?path=' + encodeURIComponent(lessonPath) + '&amp;track=aws-aip"'), lessonPath);
+  }
+  const googleDiscovery = certificationDiscovery.split('id="certProgram-google-certifications"')[1].split('</section>')[0];
+  assert.match(googleDiscovery, /Generative AI Leader/);
+  assert.match(googleDiscovery, /skills\/google-certification\/SKILL\.md/);
+  assert.match(googleDiscovery, /href="certification\?id=google-gai-l"/);
+  assert.match(googleDiscovery, /href="certification\?id=google-ace"/);
+  assert.match(googleDiscovery, /href="certification\?id=google-pca"/);
+  assert.match(googleDiscovery, /href="certification\?id=google-pmle"/);
+  assert.match(googleDiscovery, /href="certification\?id=google-devops"/);
+  assert.match(googleDiscovery, /href="certification\?id=google-pde"/);
   assert.ok((certificationDiscovery.match(/href="lesson\?path=/g) || []).length >= expectedCertificationPaths.length);
   assert.doesNotMatch(catalogDiscovery + certificationDiscovery, /(?:lesson|certification)\.html\?/);
 
@@ -1475,12 +1770,16 @@ test('repository exposes the four core AI engineering learning paths', () => {
 test('homepage preserves live GitHub CTAs and the motion-aware learner marquee', () => {
   const homepage = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
   const headerSource = fs.readFileSync(path.join(__dirname, 'header.js'), 'utf8');
-  const mastheadCta = homepage.match(/<div class="masthead-cta[^"]*"[^>]*>([\s\S]*?)<\/div>\s*<nav class="masthead-start[\s\S]*?<\/nav>\s*<div class="masthead-install/);
-  const wideMasthead = homepage.match(/@media \(min-width: 1280px\) \{([\s\S]*?)\n    \}\n\n    @media \(min-width: 1440px\)/);
+  const mastheadCta = homepage.match(/<div class="masthead-cta">([\s\S]*?)<\/div>/);
   const learnerStrip = homepage.match(/<section class="learners-strip"[\s\S]*?<\/section>/);
   const learnerStyles = homepage.match(/\/\* Learner organization index \*\/([\s\S]*?)\.masthead-install-caption/);
 
-  assert.ok(mastheadCta, 'prominent masthead CTA row is missing');
+  assert.match(homepage, /<nav class="header-nav" hidden>/, 'menu must start closed before the header script loads');
+  const masthead = homepage.match(/<section class="manual-masthead [\s\S]*?<\/section>/)[0];
+  assert.ok(mastheadCta && masthead.includes(mastheadCta[0]), 'prominent masthead CTA row is missing');
+  assert.match(masthead, /id="installCopy"[\s\S]*?data-cmd="npx skills add rohitg00\/ai-engineering-from-scratch"[\s\S]*?id="installCmd">/);
+  assert.match(masthead, /id="homeNextStep">[\s\S]*?New here\? Pick where to start/);
+  assert.match(masthead, /id="mastheadLessonCount">\d+ lessons[\s\S]*?id="mastheadPhaseCount">\d+ phases/);
   assert.match(mastheadCta[0], /<span id="mastheadStartLabel">Start the Course<\/span>/);
   assert.match(mastheadCta[0], /href="learning-paths\.html"[\s\S]*?<span>Explore Learning Paths<\/span>/);
   assert.doesNotMatch(mastheadCta[0], /Start (?:MCP Engineering|Agent Skills)/i);
@@ -1497,14 +1796,9 @@ test('homepage preserves live GitHub CTAs and the motion-aware learner marquee',
   assert.match(headerSource, /fetch\('https:\/\/api\.github\.com\/repos\/' \+ REPO/);
   assert.match(headerSource, /var n = data\.stargazers_count;[\s\S]*?paint\(n\)/);
 
-  assert.doesNotMatch(homepage, /data-masthead-figure/);
-  assert.match(homepage, /@media \(min-width: 601px\) and \(max-width: 1279px\) \{[\s\S]*?\.manual-masthead\.container\s*\{[\s\S]*?padding-left: clamp\(24px, 2\.5vw, 32px\);[\s\S]*?padding-right: clamp\(24px, 2\.5vw, 32px\);/);
-  assert.ok(wideMasthead, 'wide-screen masthead layout is missing');
-  assert.match(wideMasthead[0], /grid-template-columns: minmax\(0, 1fr\) minmax\(360px, 400px\)/);
-  assert.match(wideMasthead[0], /"title curiosity"/);
-  assert.match(wideMasthead[0], /"install curiosity"/);
-  assert.match(wideMasthead[0], /\.masthead-install\s*\{\s*grid-area: install;/);
-  assert.match(homepage, /\.masthead-cta\s*\{\s*display: grid;\s*grid-template-columns: 1fr/);
+  assert.match(homepage, /<section class="manual-masthead[^"]*"[^>]*>[\s\S]*?<figure class="descent" data-descent/);
+  assert.match(homepage, /<script src="descent\.js\?v=[^"]+" defer><\/script>/);
+  assert.match(homepage, /id="descentTitle" href="lesson\?path=phases\/01-math-foundations\/08-optimization"/);
 
   assert.ok(learnerStrip, 'institution and company learner strip is missing');
   assert.match(learnerStrip[0], /data-marquee/);
@@ -1530,22 +1824,45 @@ test('homepage preserves live GitHub CTAs and the motion-aware learner marquee',
   assert.match(homepage, /reducedMotion\.addEventListener\('change', buildAll\)/);
 });
 
-test('homepage uses consistent responsive grids for controls, routes, and curriculum rows', () => {
+test('curriculum filters cover each published phase exactly once and start unfiltered', () => {
   const homepage = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const root = path.resolve(__dirname, '..');
+  const roadmap = parseRoadmap(fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8'));
+  const phases = parseReadme(fs.readFileSync(path.join(root, 'README.md'), 'utf8'), roadmap);
+  const filters = [...homepage.matchAll(/<button [^>]*data-phases="([^"]+)" aria-pressed="([^"]+)"/g)];
+  assert.deepEqual(filters[0].slice(1), ['all', 'true']);
+  assert.ok(filters.slice(1).every(([, , pressed]) => pressed === 'false'));
+  assert.deepEqual(filters.slice(1).flatMap(([, ids]) => ids.split(' ').map(Number)), phases.map(p => p.id));
+  const app = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+  assert.match(app, /<button type="button" class="phase-card" [^>]*aria-haspopup="dialog"/);
+  assert.doesNotMatch(app, /isLessonComplete\(/, 'render from the progress snapshot instead of re-reading storage for each lesson');
+});
 
-  assert.match(
-    homepage,
-    /\.masthead-cta\s*\{[\s\S]*?display: grid;[\s\S]*?grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\) minmax\(0, 1\.28fr\) minmax\(0, 1\.12fr\)/
-  );
-  assert.match(homepage, /@media \(min-width: 761px\) \{[\s\S]*?\.masthead-cta\s*\{[\s\S]*?height: 44px;/);
-  assert.match(
-    homepage,
-    /@media \(min-width: 601px\) and \(max-width: 1279px\) \{[\s\S]*?\.masthead-install,[\s\S]*?\.masthead-install-caption\s*\{[\s\S]*?max-width: none;/
-  );
-  assert.match(
-    homepage,
-    /@media \(max-width: 600px\) \{[\s\S]*?\.toc-row\s*\{[\s\S]*?grid-template-columns: 3\.5rem minmax\(0, 1fr\) auto;[\s\S]*?\.toc-row \.toc-meta\s*\{[\s\S]*?grid-column: 3;[\s\S]*?grid-row: 1;/
-  );
+test('each learning rate follows the displayed loss surface and stays on the plot', () => {
+  const homepage = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const { loss, minimum, descent, project, steps } = require('./descent');
+  const rates = [...homepage.matchAll(/<option value="([\d.]+)" data-hint/g)].map(match => Number(match[1]));
+  assert.deepEqual(rates, [0.08, 0.3, 1.5]);
+  assert.equal(loss(minimum.x, minimum.y), 0);
+  for (const rate of rates) {
+    const path = descent(rate);
+    assert.equal(path.length, steps + 1);
+    for (const [i, point] of path.entries()) {
+      const { x, y } = point;
+      assert.equal(point.loss, loss(x, y));
+      assert.ok(Math.abs(x) <= 2.4 && Math.abs(y) <= 1.95);
+      const [u, v] = project(point);
+      assert.ok(u > 0 && u < 620 && v > 0 && v < 355);
+      if (i === steps) continue;
+      const delta = 1e-6;
+      assert.ok(Math.abs(path[i + 1].x - x + rate * (loss(x + delta, y) - point.loss) / delta) < 1e-5);
+      assert.ok(Math.abs(path[i + 1].y - y + rate * (loss(x, y + delta) - point.loss) / delta) < 1e-5);
+    }
+  }
+  const [slow, normal, fast] = rates.map(descent);
+  assert.ok(normal.every((p, i) => !i || p.loss < normal[i - 1].loss));
+  assert.ok(normal[steps].loss < 0.02 && slow[steps].loss > 1);
+  assert.ok(fast[4].loss > fast[3].loss, 'the example calls out overshooting at step 4');
 });
 
 test('reader prose stays ragged-right without browser-inserted hyphens', () => {
@@ -1606,17 +1923,19 @@ test('shared header keeps its menu at desktop widths without hiding GitHub stars
 });
 
 test('website motion contracts keep interaction state stable and compositor-friendly', () => {
-  const homepage = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
   const appSource = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
   const agentSource = fs.readFileSync(path.join(__dirname, 'figures-agents-alignment.js'), 'utf8');
   const ttsSource = fs.readFileSync(path.join(__dirname, 'tts.js'), 'utf8');
   const roadmapSource = fs.readFileSync(path.join(__dirname, 'roadmap.js'), 'utf8');
 
-  const homepageStatBar = homepage.match(/\.stat-row-bar::before\s*\{[\s\S]*?\n\s*\}/);
-  assert.ok(homepageStatBar, 'homepage stat bar rule is missing');
-  assert.match(homepageStatBar[0], /transform: scaleX\(var\(--bar-scale, 0\)\)/);
-  assert.match(homepageStatBar[0], /transition: transform/);
-  assert.doesNotMatch(homepageStatBar[0], /transition:\s*width/);
+  const styles = fs.readFileSync(path.join(__dirname, 'course-home.css'), 'utf8');
+  const animation = fs.readFileSync(path.join(__dirname, 'descent.js'), 'utf8');
+  assert.match(styles, /\.phase-card-bar span\s*\{[^}]*transform-origin: left center/);
+  assert.match(appSource, /phase-card-bar[^;]*transform:scaleX\(/);
+  assert.match(animation, /marker\.style\.transform = 'translate\('/);
+  assert.match(animation, /prefers-reduced-motion: reduce/);
+  assert.match(animation, /if \(document\.hidden\) pause\(\)/);
+  assert.match(animation, /if \(!entries\[0\]\.isIntersecting\) pause\(\)/);
   assert.match(appSource, /barFill\.style\.transform = 'scaleX\('/);
   assert.doesNotMatch(appSource, /barFill\.style\.width\s*=/);
 
@@ -2105,12 +2424,57 @@ test('figure manifest deterministically routes only providers needed by lesson f
   assert.ok(usedIds.length > 500);
   assert.ok(Object.keys(first.providersByFigure).length < usedIds.length, 'runtime-local figures should not load a provider');
   assert.deepEqual(first.providersByFigure['tokenizer-bpe'], ['figures.js']);
+  for (const id of ['google-40-project-setup', 'google-41-compute-fit', 'google-42-data-placement',
+    'google-43-network-plan', 'google-44-operations', 'google-45-iam', 'google-46-mcp-release']) {
+    assert.deepEqual(first.providersByFigure[id], ['figures-google-certifications.js']);
+  }
+  const awsIds = usedIds.filter(id => /^aws-\d{2}-/.test(id));
+  for (let number = 0; number < 10; number++) {
+    const prefix = `aws-${String(number).padStart(2, '0')}-`;
+    const matches = awsIds.filter(id => id.startsWith(prefix));
+    assert.equal(matches.length, 1, prefix);
+    assert.deepEqual(first.providersByFigure[matches[0]], ['figures-aws.js']);
+  }
+  const cloudOps = parseCertifications().tracks.find(track => track.id === 'aws-soa-c03');
+  for (const { path: lessonPath } of cloudOps.lessons) {
+    const id = 'aws-' + path.basename(lessonPath);
+    assert.ok(usedIds.includes(id), id);
+    assert.deepEqual(first.providersByFigure[id], ['figures-aws.js']);
+  }
+  const sapIds = usedIds.filter(id => /^aws-1(?:5\d|6[0-7])-/.test(id));
+  assert.equal(sapIds.length, 18);
+  for (const id of sapIds) {
+    assert.deepEqual(first.providersByFigure[id], ['figures-aws.js']);
+  }
+  const practitionerIds = awsIds.filter(id => /^aws-(4[0-9]|5[0-4])-/.test(id));
+  assert.equal(practitionerIds.length, 15);
+  for (const id of practitionerIds) {
+    assert.deepEqual(first.providersByFigure[id], ['figures-aws-ai-practitioner.js']);
+  }
+
+  for (let number = 100; number <= 121; number++) {
+    const prefix = `aws-${number}-`;
+    const matches = usedIds.filter(id => id.startsWith(prefix));
+    assert.equal(matches.length, 1, prefix);
+    assert.deepEqual(first.providersByFigure[matches[0]], ['figures-aws.js']);
+  }
+  for (let number = 130; number < 150; number++) {
+    const matches = usedIds.filter(id => id.startsWith(`aws-${number}-`));
+    assert.equal(matches.length, 1, `aws-${number}-`);
+    assert.deepEqual(first.providersByFigure[matches[0]], ['figures-aws.js']);
+  }
   for (const providers of Object.values(first.providersByFigure)) {
     const indexes = providers.map(provider => first.providerOrder.indexOf(provider));
     assert.deepEqual(indexes, [...indexes].sort((a, b) => a - b));
   }
 
   const manifestSource = serializeFigureProviderManifest(first);
+  for (let number = 220; number <= 233; number++) {
+    const prefix = `aws-${number}-`;
+    const matches = usedIds.filter(id => id.startsWith(prefix));
+    assert.equal(matches.length, 1, prefix);
+    assert.deepEqual(first.providersByFigure[matches[0]], ['figures-aws.js']);
+  }
   const manifestVersion = crypto.createHash('sha256').update(manifestSource).digest('hex').slice(0, 12);
   const runtimeSource = fs.readFileSync(path.join(__dirname, 'lesson-figures.js'), 'utf8');
   const runtimeVersion = crypto.createHash('sha256').update(runtimeSource).digest('hex').slice(0, 12);
@@ -2133,6 +2497,66 @@ test('new figure provider modules are appended deterministically without disturb
     'figures-agent-skills.js',
     'figures-zeta.js',
   ]);
+});
+
+test('completion listeners see only saved work and can retry after a failed write', () => {
+  const { api, storage } = loadProgressRuntime();
+  const lesson = 'phases/00-setup-and-tooling/01-dev-environment';
+  const snapshots = [];
+  api.onChange(state => snapshots.push([...api.completedLessonPaths(state)]));
+  const fail = () => { throw new Error('Storage unavailable'); };
+  storage.set = fail;
+  api.markLessonComplete(lesson);
+  delete storage.set;
+  api.markLessonComplete(lesson);
+  storage.set = fail;
+  api.unmarkLessonComplete(lesson);
+  storage.delete = fail;
+  api.reset();
+  delete storage.set;
+  api.unmarkLessonComplete(lesson);
+  assert.deepEqual(snapshots, [[], [lesson], [lesson], [lesson], []]);
+});
+
+test('a completion already saved in another tab refreshes listeners without writing over it', () => {
+  const key = 'aifs:progress:v2';
+  const { api, storage } = loadProgressRuntime();
+  const lesson = 'phases/00-setup-and-tooling/01-dev-environment';
+  const updates = [];
+  api.onChange(state => updates.push([...api.completedLessonPaths(state)]));
+  const otherTab = JSON.stringify({ schemaVersion: 2, lessons: { [lesson]: { completedAt: 100 } } });
+  storage.set(key, otherTab);
+  assert.equal(api.markLessonComplete(lesson), true);
+  assert.equal(storage.get(key), otherTab);
+  storage.delete(key);
+  assert.equal(api.unmarkLessonComplete(lesson), true);
+  assert.equal(storage.has(key), false);
+  assert.deepEqual(updates, [[lesson], []]);
+});
+
+test('a temporary read error keeps the last good progress without overwriting newer work', () => {
+  const { api, storage } = loadProgressRuntime();
+  const key = 'aifs:progress:v2';
+  const first = 'phases/00-setup-and-tooling/01-dev-environment';
+  const next = 'phases/00-setup-and-tooling/02-terminal';
+  api.recordVisit(first);
+  assert.equal(api.markLessonComplete(first), true);
+  const otherTab = JSON.parse(storage.get(key));
+  otherTab.lessons[first].quizPassedAt = 123;
+  storage.set(key, JSON.stringify(otherTab));
+  const updates = [];
+  api.onChange(state => updates.push([...api.completedLessonPaths(state)]));
+  storage.get = () => { throw new Error('Read blocked'); };
+  assert.equal(api.markLessonComplete(next), false);
+  assert.equal(api.unmarkLessonComplete(first), false);
+  assert.deepEqual(updates, [[first], [first]]);
+  assert.equal(api.lastVisited('phases/'), first);
+  delete storage.get;
+  assert.equal(api.markLessonComplete(next), true);
+  assert.equal(api.getLessonProgress(first).quizPassedAt, 123);
+  assert.deepEqual([...api.completedLessonPaths()], [first, next]);
+  storage.delete(key);
+  assert.deepEqual([...api.completedLessonPaths()], []);
 });
 
 test('progress v2 migrates quiz completion and keeps workflow checkpoints distinct', () => {

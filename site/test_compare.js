@@ -296,7 +296,19 @@ test('every real comparison and guide builds into a complete page', () => {
       assert.ok(compare.visibleText(mainOf(index.html)).includes(page.entry.data.description), page.href);
       assert.ok(built.files.has(`agent-pages${page.href}.md`), page.href);
     }
-    assert.ok(built.files.has(`agent-pages${kind.base}/index.md`));
+    const markdown = built.files.get(`agent-pages${kind.base}/index.md`);
+    assert.ok(markdown, kind.base);
+    for (const [id, label, example] of kind.picks) {
+      const href = `${kind.base}/${id}`;
+      assert.ok(members.some(page => page.href === href), href);
+      assert.ok(compare.visibleText(mainOf(index.html)).includes(label), label);
+      assert.ok(compare.visibleText(mainOf(index.html)).includes(example), example);
+      assert.ok(markdown.includes(`[${label}](${ORIGIN}${href}) · ${example}`), href);
+    }
+    for (const group of kind.groups) {
+      assert.ok(index.html.includes(`href="${kind.base}#${group.id}"`), group.id);
+      assert.ok(index.html.includes(`id="${group.id}"`), group.id);
+    }
   }
   const comparisons = entries.filter(page => page.type === 'comparison');
   const courses = comparisons.filter(page => page.entry.data.group === 'courses');
@@ -318,6 +330,33 @@ test('every real comparison and guide builds into a complete page', () => {
   const markdownIndex = built.files.get('agent-pages/compare/index.md');
   assert.ok(markdownIndex.indexOf('## Concepts and tools') > 0 && markdownIndex.indexOf('## Concepts and tools') < markdownIndex.indexOf('## Courses and learning paths'));
   assert.doesNotMatch(mainOf(built.pages.find(page => page.href === '/how-to').html), /id="concepts"|id="courses"/);
+});
+
+test('the curriculum head-to-head pages expose buyer decisions and evidence in HTML and Markdown', () => {
+  const built = compare.buildCompare({ version: false });
+  const overview = built.pages.find(page => page.href === '/compare/best-free-ai-engineering-courses');
+  const index = built.pages.find(page => page.href === '/compare');
+  for (const slug of [
+    'aiefs-vs-fastai',
+    'aiefs-vs-hugging-face-llm-course',
+    'aiefs-vs-karpathy-zero-to-hero',
+    'aiefs-vs-deeplearning-ai',
+    'aiefs-vs-microsoft-generative-ai-for-beginners',
+  ]) {
+    const href = `/compare/${slug}`;
+    const page = built.pages.find(item => item.href === href);
+    assert.ok(page, href);
+    assert.equal(page.entry.data.group, 'courses', href);
+    const lead = /<p class="hub-lede">([\s\S]*?)<\/p>/.exec(mainOf(page.html))[1];
+    assert.match(lead, /^Choose AI Engineering from Scratch if .*Choose .* if .*If /, href);
+    const markdown = built.files.get(`agent-pages/compare/${slug}.md`);
+    for (const section of ['Do the same job:', 'What changes the decision?', 'Price for the same four-week study block', 'What switching involves', 'Research and verification']) {
+      assert.ok(mainOf(page.html).includes(section), `${href} HTML: ${section}`);
+      assert.ok(markdown.includes(`## ${section}`), `${href} Markdown: ${section}`);
+    }
+    assert.match(markdown, /\| Claim checked \| Source \| Plan or version \| Date checked \| Evidence \|/, href);
+    for (const listing of [index, overview]) assert.ok(mainOf(listing.html).includes(`href="${href}"`), `${listing.href} links ${href}`);
+  }
 });
 
 test('the cross-link map names the lessons and glossary terms each page belongs to', t => {
@@ -358,6 +397,31 @@ test('writing prunes stale pages and leaves other hub folders alone', t => {
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(siteDir, 'compare-map.json'), 'utf8'))), ['pages', 'lessons', 'terms']);
   assert.deepEqual(collectPages(siteDir).filter(page => page.type === 'Comparison').map(page => page.url), ['/compare/first-vs-second']);
   assert.ok(SOURCES.some(item => item.dir === 'hubs/how-to' && item.url('do-it') === '/how-to/do-it'));
+});
+
+test('AI infrastructure comparisons publish decision and evidence sections in both formats', () => {
+  const built = compare.buildCompare({ version: false });
+  const index = built.pages.find(page => page.href === '/compare');
+  for (const slug of [
+    'pgvector-vs-pinecone', 'qdrant-vs-weaviate', 'milvus-vs-qdrant', 'chroma-vs-lancedb',
+    'vllm-vs-tgi', 'vllm-vs-tensorrt-llm', 'llama-cpp-vs-ollama', 'ray-serve-vs-triton',
+    'ragas-vs-deepeval', 'promptfoo-vs-deepeval', 'inspect-ai-vs-lm-evaluation-harness',
+    'langfuse-vs-langsmith', 'arize-phoenix-vs-langfuse',
+  ]) {
+    const href = `/compare/${slug}`;
+    const page = built.pages.find(item => item.href === href);
+    assert.ok(page, href);
+    assert.equal(page.entry.data.group, 'concepts', href);
+    assert.ok(mainOf(index.html).includes(`href="${href}"`), href);
+    const html = mainOf(page.html);
+    const markdown = built.files.get(`agent-pages/compare/${slug}.md`);
+    assert.match(html, /<p class="hub-lede">Choose .* if .*Choose .* if .*Switching /, href);
+    for (const heading of ['Do the same job:', 'What changes the decision?', 'Price for the same workload', 'What switching involves', 'Research and verification']) {
+      assert.ok(html.includes(heading), `${href} HTML: ${heading}`);
+      assert.ok(markdown.includes(`## ${heading}`), `${href} Markdown: ${heading}`);
+    }
+    assert.match(markdown, /\| Claim checked \| Source \| Plan or version \| Date checked \| Evidence \|/, href);
+  }
 });
 
 test('the compare sitemap lists clean URLs with the updated date and joins the sitemap index list', t => {
@@ -438,6 +502,29 @@ test('routes serve the new pages without colliding with existing ones', async t 
   const guides = await fetch(`${base}/guides`, { redirect: 'manual' });
   assert.equal(guides.status, 308);
   assert.equal(guides.headers.get('location'), '/blogs');
+});
+
+test('the worked search, classification and agent examples print the published results', { skip: spawnSync('python3', ['--version']).status !== 0 }, () => {
+  const examples = {
+    'bm25-vs-vector-search': 2,
+    'cosine-similarity-vs-dot-product': 2,
+    'precision-vs-recall': 2,
+    'guides/how-to-build-a-rag-pipeline': 1,
+    'guides/how-to-chunk-documents-for-rag': 1,
+    'guides/how-to-evaluate-rag': 1,
+    'guides/how-to-choose-a-classification-threshold': 1,
+    'guides/how-to-test-an-ai-agent': 1,
+  };
+  for (const [slug, count] of Object.entries(examples)) {
+    const source = fs.readFileSync(path.join(ROOT, 'compare', `${slug}.md`), 'utf8');
+    const pairs = Array.from(source.matchAll(/```python\n([^`]+)```\n\n```text\n([^`]+)```/g));
+    assert.equal(pairs.length, count, slug);
+    for (const [, program, output] of pairs) {
+      const result = spawnSync('python3', ['-I', '-c', program], { encoding: 'utf8', timeout: 5000 });
+      assert.equal(result.status, 0, `${slug} ${result.stderr}`);
+      assert.equal(result.stdout, output, slug);
+    }
+  }
 });
 
 test('the calculator examples print what their pages show, report tool errors and keep precision', { skip: spawnSync('python3', ['--version']).status !== 0 }, () => {

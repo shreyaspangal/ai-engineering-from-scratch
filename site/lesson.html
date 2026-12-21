@@ -55,6 +55,14 @@
       will-change: transform;
     }
 
+    @supports (animation-timeline: scroll(root)) {
+      .scroll-progress {
+        animation: read-lesson linear both;
+        animation-timeline: scroll(root);
+      }
+      @keyframes read-lesson { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+    }
+
     .lesson-layout {
       display: flex;
       padding-top: 64px;
@@ -246,7 +254,7 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 56px 32px 96px;
+      padding: 34px 32px 96px;
     }
 
     .lesson-hub-links {
@@ -702,31 +710,62 @@
       text-align: left;
     }
 
+    .lesson-location {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      margin-bottom: 14px;
+      font: 500 0.78rem/1.45 var(--font-mono);
+    }
+
+    .lesson-location a {
+      color: var(--ink-soft);
+      text-decoration: underline;
+      text-underline-offset: 4px;
+      text-decoration-color: var(--rule-soft);
+    }
+
+    .lesson-location a:hover { color: var(--blueprint); }
+    .lesson-jump { display: none; }
+    @media (max-width: 1279px) {
+      .lesson-jump {
+        display: flex;
+        align-items: stretch;
+        max-width: 100%;
+        background: var(--bg);
+        border: 1px solid var(--rule-soft);
+      }
+      .lesson-jump select, .lesson-jump button {
+        min-width: 0;
+        padding: 8px;
+        min-height: 42px;
+        font: inherit;
+        background: transparent;
+        color: var(--ink);
+        border: 0;
+        border-radius: 0;
+      }
+      .lesson-jump select { width: 200px; font-size: 1rem; }
+      .lesson-jump button { min-width: 44px; border-left: 1px solid var(--rule-soft); color: var(--blueprint); cursor: pointer; }
+    }
+
     .lesson-meta {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
-      margin: 0 0 28px;
-      padding: 14px 0;
-      border-top: 1px solid var(--rule-soft);
-      border-bottom: 1px solid var(--rule-soft);
+      gap: 5px 20px;
+      margin: 0 0 16px;
     }
 
     .lesson-meta-tag {
-      font-family: var(--font-mono);
-      font-size: 0.72rem;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-      padding: 3px 10px;
-      border: 1px solid var(--rule-soft);
+      font: 0.95rem/1.5 var(--font-body);
       color: var(--ink-soft);
-      background: transparent;
     }
 
-    .lesson-meta-tag.time-tag {
-      border-color: var(--blueprint);
-      color: var(--blueprint);
-      background: var(--blueprint-tint);
+    .lesson-meta-tag strong {
+      margin-right: 2px;
+      color: var(--ink);
     }
 
     .lesson-action-panel {
@@ -2666,7 +2705,7 @@
     }
 
     @media (max-width: 768px) {
-      .lesson-main { padding: 40px 16px 60px; }
+      .lesson-main { padding: 22px 16px 80px; }
       .lesson-article { max-width: 100%; }
       .lesson-article h1 {
         font-size: min(11vw, 3rem);
@@ -2707,15 +2746,10 @@
       .quiz-container {
         padding: 18px 16px;
       }
-      .lesson-meta {
-        gap: 6px;
-        margin-bottom: 24px;
-      }
-      .lesson-meta-tag {
-        font-size: 0.66rem;
-        letter-spacing: 0.07em;
-        padding: 3px 8px;
-      }
+      .lesson-location { margin-bottom: 12px; }
+      .lesson-jump { width: 100%; }
+      .lesson-jump select { flex: 1; }
+      .lesson-meta { gap: 4px 16px; }
       .lesson-action-head {
         flex-direction: column;
         padding: 16px;
@@ -3277,7 +3311,7 @@
   <script src="code-copy.js?v=20261103a" defer></script>
   <script src="cmdpalette.js?v=20261103a" defer></script>
   <script src="lesson-figures.js?v=3acd4ab62b2f"></script>
-  <script src="figure-manifest.js?v=349a2b320118"></script>
+  <script src="figure-manifest.js?v=b06e395cf708"></script>
   <script>
     (function () {
       var root = document.documentElement;
@@ -3385,6 +3419,7 @@
       var embeddedLesson = readEmbeddedLesson();
       var certificationTrack = null;
       var certificationOriginTrack = null;
+      var certificationFoundation = null;
       var certificationLesson = null;
       var certificationMode = false;
       var certificationSupplementalMode = false;
@@ -3761,12 +3796,17 @@
             certificationOriginTrack = requestedTrack;
           }
         }
-        if (!certificationTrack && !certificationOriginTrack && certificationLesson && Array.isArray(certificationLesson.trackIds)) {
+        certificationFoundation = !certificationTrack && !certificationOriginTrack && certificationLesson && Array.isArray(certs.programs)
+          ? certs.programs.find(function (program) {
+            var paths = program.sharedLessons || (program.status === 'planned' ? program.plannedLessons : null);
+            return program.id === certificationLesson.programId && Array.isArray(paths) && paths.includes(lessonPath);
+          }) || null : null;
+        if (!certificationTrack && !certificationOriginTrack && !certificationFoundation && certificationLesson && Array.isArray(certificationLesson.trackIds)) {
           certificationTrack = findCertificationTrack(certificationLesson.trackIds[0]);
         }
         certificationMode = !!(certificationTrack && certificationTrackContains(certificationTrack, lessonPath));
         certificationSupplementalMode = !!(certificationOriginTrack && !certificationMode);
-        learningPath = !certificationMode && !certificationSupplementalMode
+        learningPath = !certificationMode && !certificationSupplementalMode && !certificationFoundation
           ? findLearningPath(requestedLearningPathId)
           : null;
         learningPathMode = !!(learningPath && learningPathContains(learningPath, lessonPath));
@@ -3780,12 +3820,14 @@
           if (langPicker) langPicker.hidden = true;
         }
 
-        if (certificationMode) {
-          for (var ci = 0; ci < certificationTrack.lessons.length; ci++) {
-            var certRef = certificationTrack.lessons[ci];
+        if (certificationMode || certificationFoundation) {
+          var certRefs = certificationMode ? certificationTrack.lessons : certificationFoundation.sharedLessons || certificationFoundation.plannedLessons;
+          for (var ci = 0; ci < certRefs.length; ci++) {
+            var certRef = certRefs[ci];
             var certPath = certificationRefPath(certRef);
             if (!certPath) continue;
             var embedded = certs.lessonsByPath[certPath] || null;
+            if (certificationFoundation && (!embedded || embedded.programId !== certificationFoundation.id)) continue;
             var core = embedded ? null : phaseLessonForPath(certPath);
             var display = embedded || (core && core.lesson) || {};
             flatLessons.push({
@@ -3916,14 +3958,19 @@
           return;
         }
 
-        if (certificationMode) {
-          var certHtml = '<div class="sidebar-phase-nav"><a href="certification?id=' + encodeURIComponent(certificationTrack.id) + '">&larr; Back to ' + escapeHtml(certificationTrack.examCode || certificationTrack.shortName || 'track') + '</a></div>';
-          certHtml += '<div class="sidebar-phase-header">' + escapeHtml(certificationTrack.examCode || 'Certification') + ' · ' + escapeHtml(certificationTrack.shortName || certificationTrack.credential || certificationTrack.title || 'Study path') + '</div>';
+        if (certificationMode || certificationFoundation) {
+          var certHtml = certificationMode
+            ? '<div class="sidebar-phase-nav"><a href="certification?id=' + encodeURIComponent(certificationTrack.id) + '">&larr; Back to ' + escapeHtml(certificationTrack.examCode || certificationTrack.shortName || 'track') + '</a></div>'
+            : '<div class="sidebar-phase-nav"><a href="certifications.html">&larr; Back to certifications</a></div>';
+          var certTitle = certificationMode
+            ? (certificationTrack.examCode || 'Certification') + ' · ' + (certificationTrack.shortName || certificationTrack.credential || certificationTrack.title || 'Study path')
+            : (certificationFoundation.shortName || certificationFoundation.name) + ' · Shared foundations';
+          certHtml += '<div class="sidebar-phase-header">' + escapeHtml(certTitle) + '</div>';
           for (var ci = 0; ci < flatLessons.length; ci++) {
             var certLesson = flatLessons[ci];
             var certActive = certLesson.path === lessonPath;
             var certProgress = lessonProgressClass(certLesson.path, true);
-            certHtml += '<a class="sidebar-lesson-link' + (certActive ? ' active' : '') + '" href="' + window.AIFSLessonUrl(certLesson.path, { track: certificationTrack.id }) + '">';
+            certHtml += '<a class="sidebar-lesson-link' + (certActive ? ' active' : '') + '" href="' + window.AIFSLessonUrl(certLesson.path, certificationMode ? { track: certificationTrack.id } : null) + '">';
             certHtml += '<span class="sidebar-lesson-dot ' + certProgress + '"></span>';
             certHtml += escapeHtml(certLesson.lessonName) + '</a>';
           }
@@ -4070,6 +4117,7 @@
       }
 
       function initScrollProgress() {
+        if (window.CSS && CSS.supports('animation-timeline: scroll(root)')) return;
         var bar = document.getElementById('scrollProgress');
         if (!bar) return;
         var frame = 0;
@@ -4472,6 +4520,13 @@
         updateLessonSeo(extractTitle(md), md);
 
         var article = el.querySelector('.lesson-article');
+        var facts = article.querySelectorAll(':scope > .lesson-meta-tag');
+        if (facts.length) {
+          var meta = document.createElement('div');
+          meta.className = 'lesson-meta';
+          facts[0].before(meta);
+          facts.forEach(function (fact) { meta.appendChild(fact); });
+        }
         renderLessonActionPanel(article);
         renderLessonNextStep(article);
         addPlaygroundRunButtons(article);
@@ -4600,7 +4655,7 @@
       }
 
       function renderLessonNextStep(article) {
-        if (!article || certificationMode || learningPathMode || !window.AIFSNextStep) return;
+        if (!article || certificationMode || certificationFoundation || learningPathMode || !window.AIFSNextStep) return;
         var mount = document.createElement('div');
         mount.className = 'next-step next-step--compact lesson-next-step';
         mount.hidden = true;
@@ -4684,8 +4739,7 @@
           try { window.localStorage.setItem('aifs:lesson-checklist-open', next ? '1' : '0'); } catch (_) {}
         });
 
-        var metaTags = article.querySelectorAll('.lesson-meta-tag');
-        var anchor = metaTags.length ? metaTags[metaTags.length - 1] : article.querySelector('.learning-objectives, .motto, h1');
+        var anchor = article.querySelector('.lesson-meta') || article.querySelector('.learning-objectives, .motto, h1');
         if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(panel, anchor.nextSibling);
         else article.insertBefore(panel, article.firstChild);
 
@@ -4758,6 +4812,36 @@
         }
         breadcrumb += '<span>/</span><span>' + (certificationSupplementalMode ? 'Supplemental lesson' : 'Lesson') + '</span></div>';
         return breadcrumb + '<aside class="cert-notice lesson-cert-notice" aria-label="Independent certification preparation"><strong>Independent preparation</strong><p>' + escapeHtml(disclaimer) + '</p><p>' + escapeHtml(scoring) + '</p></aside>';
+      }
+
+      function addLessonLocation(article, sidebar) {
+        var entry = flatLessons[currentLessonIndex];
+        var nav = document.createElement('nav');
+        nav.className = 'lesson-location';
+        nav.setAttribute('aria-label', 'Lesson navigation');
+        nav.setAttribute('data-markdown-ignore', '');
+        if (entry && entry.phaseId != null) {
+          var phase = document.createElement('a');
+          phase.href = 'catalog.html?phase=' + encodeURIComponent(entry.phaseId);
+          phase.textContent = 'Phase ' + String(entry.phaseId).padStart(2, '0') + ' / ' + entry.phaseName;
+          nav.appendChild(phase);
+        }
+        var links = sidebar.querySelectorAll('.toc-link:not([data-toc-id="lessonActionTitle"])');
+        if (links.length) {
+          var jump = document.createElement('form');
+          jump.className = 'lesson-jump';
+          jump.innerHTML = '<select required aria-label="Jump to section"><option value="">On this page</option></select><button type="submit">Go</button>';
+          var select = jump.querySelector('select');
+          links.forEach(function (link, index) {
+            select.add(new Option(link.textContent, String(index)));
+          });
+          jump.addEventListener('submit', function (event) {
+            event.preventDefault();
+            if (select.value !== '') links[Number(select.value)].click();
+          });
+          nav.appendChild(jump);
+        }
+        article.before(nav);
       }
 
       function buildTOC() {
@@ -4843,6 +4927,7 @@
           });
         });
 
+        addLessonLocation(article, sidebar);
         initScrollspy(headings, sidebar);
       }
 
@@ -6876,7 +6961,7 @@
           return;
         }
 
-        if (currentLessonIndex < 0 || typeof PHASES === 'undefined') {
+        if (certificationFoundation || currentLessonIndex < 0 || typeof PHASES === 'undefined') {
           var stalePanel = document.getElementById('learningPathPanel');
           if (stalePanel) stalePanel.remove();
           return;
@@ -6961,7 +7046,7 @@
       function renderContinuePanel(container) {
         if (currentLessonIndex < 0) return;
 
-        if (certificationMode) {
+        if (certificationMode || certificationFoundation) {
           var certContinue = document.createElement('div');
           certContinue.className = 'ai-panel ai-panel--continue';
           var certNext = null;
@@ -6971,8 +7056,8 @@
           var continueHtml = '<div class="ai-panel-header"><div class="ai-panel-icon">N</div><div class="ai-panel-title">Continue Certification Prep</div></div><div class="continue-panel">';
           if (!certNext) continueHtml += '<div class="phase-finished">You reached the end of this lesson path.</div>';
           continueHtml += '<div class="continue-links">';
-          if (certNext) continueHtml += '<a class="continue-link" href="' + window.AIFSLessonUrl(certNext.path, { track: certificationTrack.id }) + '">Next: ' + escapeHtml(certNext.lessonName) + '</a>';
-          continueHtml += '<a class="continue-link" href="certification?id=' + encodeURIComponent(certificationTrack.id) + '">Track overview and practice</a>';
+          if (certNext) continueHtml += '<a class="continue-link" href="' + window.AIFSLessonUrl(certNext.path, certificationMode ? { track: certificationTrack.id } : null) + '">Next: ' + escapeHtml(certNext.lessonName) + '</a>';
+          if (certificationMode) continueHtml += '<a class="continue-link" href="certification?id=' + encodeURIComponent(certificationTrack.id) + '">Track overview and practice</a>';
           continueHtml += '<a class="continue-link" href="certifications.html">All certification tracks</a></div>';
           continueHtml += '<div class="continue-callout">Practice results are course percentages, not official scaled exam scores. Use them to find the next domain to study.</div></div>';
           certContinue.innerHTML = continueHtml;

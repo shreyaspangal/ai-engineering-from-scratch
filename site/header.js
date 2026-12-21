@@ -10,9 +10,9 @@
   var CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
   var NARROW_HEADER_QUERY = '(max-width: 820px)';
   var NARRATION_VERSION = '20260829a';
-  var UI_I18N_VERSION = '20261010a';
+  var UI_I18N_VERSION = '20261212a';
   var STAR_NUDGE_VERSION = '20261013a';
-  var THEME_MENU_VERSION = '20261029a';
+  var THEME_MENU_VERSION = '20261214a';
   var COMPACT_HEADER_QUERY = '(max-width: 1180px)';
   var PRIORITY_LABELS = ['catalog', 'learning paths', 'projects', 'practice', 'interviews'];
   var COMPACT_PRIORITY_COUNT = 3;
@@ -282,12 +282,23 @@
     try {
       var parsed = new URL(url, location.href);
       if (parsed.origin !== location.origin) return '';
-      var file = parsed.pathname.split('/').pop() || 'index.html';
+      var file = parsed.pathname.replace(/\/+$/, '').split('/').pop() || 'index.html';
       if (file.indexOf('.') === -1) file += '.html';
       return file.toLowerCase();
     } catch (_) {
       return '';
     }
+  }
+
+  function currentSection() {
+    var path = location.pathname;
+    if (/^\/interviews(?:\/|$)/.test(location.pathname)) return 'interviews.html';
+    var section = path.match(/^\/(practice|projects|cheatsheets|glossary|blogs)(?:\/|$)/);
+    if (section) return section[1] + '.html';
+    if (/^\/phase\//.test(path)) return 'catalog.html';
+    if (/^\/project\//.test(path)) return 'projects.html';
+    if (/^\/learn\//.test(path)) return 'lesson.html';
+    return pageFile(location.href);
   }
 
   function syncCurrentPage(header) {
@@ -299,7 +310,7 @@
     for (var i = 0; i < links.length; i++) links[i].removeAttribute('aria-current');
     if (logo) logo.removeAttribute('aria-current');
 
-    var current = pageFile(location.href);
+    var current = currentSection();
     if (current === 'index.html') {
       if (logo) logo.setAttribute('aria-current', 'page');
       return;
@@ -310,14 +321,14 @@
       target = 'projects.html';
     } else if (current === 'certification.html' || current === 'assessment.html') {
       target = 'certifications.html';
-    } else if (/^\/interviews(?:\/|$)/.test(location.pathname)) {
-      target = 'interviews.html';
     } else if (/^manual-[a-z0-9-]+\.html$/.test(current)) {
       target = 'manuals.html';
     } else if (current === 'lesson.html') {
+      target = 'catalog.html';
       try {
         var params = new URLSearchParams(location.search);
         var lessonPath = params.get('path') || '';
+        if (params.has('learningPath')) target = 'learning-paths.html';
         if (params.has('track') || params.has('fromTrack') || lessonPath.indexOf('certifications/') === 0) {
           target = 'certifications.html';
         }
@@ -388,23 +399,28 @@
     if (key === 'free-credits.html') link.insertAdjacentHTML('beforeend', ' <span class="header-nav-pill">' + FREE_CREDITS_TOTAL + '</span>');
   }
 
-  function labelGroups(nav) {
-    Array.prototype.slice.call(nav.querySelectorAll('.header-nav-group')).forEach(function (label) {
-      label.parentNode.removeChild(label);
+  function groupNavigationLinks(nav) {
+    var sections = NAV_GROUPS.map(function (group) {
+      var section = document.createElement('div');
+      section.className = 'header-nav-' + (group.label.toLowerCase() || 'more');
+      if (group.label) {
+        var label = document.createElement('span');
+        label.className = 'header-nav-group';
+        label.id = nav.id + '-' + group.label;
+        label.textContent = group.label;
+        section.setAttribute('role', 'group');
+        section.setAttribute('aria-labelledby', label.id);
+        section.appendChild(label);
+      }
+      nav.appendChild(section);
+      return section;
     });
-    var previous = -1;
-    Array.prototype.slice.call(nav.children).forEach(function (child) {
-      if (child.tagName !== 'A' || child.classList.contains('header-github')) return;
-      decorateLink(child);
-      var index = groupIndex(linkKey(child));
-      if (index === previous) return;
-      previous = index;
-      var label = document.createElement('span');
-      label.className = NAV_GROUPS[index].label ? 'header-nav-group' : 'header-nav-group header-nav-group--rule';
-      label.setAttribute('aria-hidden', 'true');
-      label.textContent = NAV_GROUPS[index].label;
-      nav.insertBefore(label, child);
-    });
+    function addLink(link) {
+      decorateLink(link);
+      sections[groupIndex(linkKey(link))].appendChild(link);
+    }
+    Array.prototype.forEach.call(nav.querySelectorAll('a:not(.header-github)'), addLink);
+    return addLink;
   }
 
   function navigationKey(href) {
@@ -445,11 +461,11 @@
     addNavigationLinks(nav);
     orderNavigationLinks(nav);
     syncCurrentPage(header);
-    Array.prototype.forEach.call(nav.querySelectorAll('a'), decorateLink);
 
     navId += 1;
     if (!nav.id) nav.id = 'siteNavigation' + navId;
     if (!nav.getAttribute('aria-label')) nav.setAttribute('aria-label', 'Primary');
+    var addGroupedLink = groupNavigationLinks(nav);
 
     var toggle = document.createElement('button');
     toggle.type = 'button';
@@ -459,7 +475,6 @@
     toggle.setAttribute('aria-label', 'Open navigation');
     toggle.innerHTML = '<span class="header-menu-icon" aria-hidden="true">'
       + '<span></span><span></span><span></span></span>';
-    inner.insertBefore(toggle, nav);
 
     var priorityNav = document.createElement('nav');
     priorityNav.className = 'header-priority-nav';
@@ -468,14 +483,11 @@
     inner.insertBefore(priorityNav, nav);
 
     var priorityEntries = [];
-    var routeLinks = Array.prototype.filter.call(nav.children, function (child) {
-      return child.tagName === 'A';
-    });
-    routeLinks.forEach(function (link) {
+    Array.prototype.forEach.call(nav.querySelectorAll('a'), function (link) {
       var label = link.textContent.trim().toLowerCase();
       if (PRIORITY_LABELS.indexOf(label) < 0) return;
       var marker = document.createComment('header-priority-' + label);
-      nav.insertBefore(marker, link);
+      link.parentNode.insertBefore(marker, link);
       priorityEntries.push({ link: link, marker: marker });
     });
 
@@ -484,12 +496,35 @@
       github.setAttribute('data-header-persistent', 'true');
       inner.insertBefore(github, nav.nextSibling);
     }
+    inner.appendChild(toggle);
+    inner.appendChild(nav);
 
     var tools = document.createElement('div');
     tools.className = 'header-mobile-tools';
     tools.setAttribute('role', 'group');
     tools.setAttribute('aria-label', 'Site tools');
     nav.appendChild(tools);
+
+    if (!inner.querySelector('.search-toggle')) {
+      var trigger = document.createElement('a');
+      trigger.className = 'search-toggle';
+      trigger.href = 'catalog.html#catalogSearch';
+      trigger.setAttribute('aria-label', 'Search the course');
+      trigger.setAttribute('data-cmd-palette', '');
+      trigger.innerHTML = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>';
+      inner.insertBefore(trigger, toggle);
+      if (window.CmdPalette) {
+        trigger.addEventListener('click', function (event) {
+          event.preventDefault();
+          window.CmdPalette.open();
+        });
+      }
+    }
+    if (!window.CmdPalette && !document.querySelector('script[src*="cmdpalette.js"]')) {
+      var script = document.createElement('script');
+      script.src = 'cmdpalette.js';
+      document.head.appendChild(script);
+    }
 
     var directChildren = Array.prototype.slice.call(inner.children);
     var search = directChildren.find(function (child) {
@@ -524,7 +559,7 @@
       for (var i = 0; i < priorityEntries.length; i++) {
         var entry = priorityEntries[i];
         if (i < limit) priorityNav.appendChild(entry.link);
-        else nav.insertBefore(entry.link, entry.marker.nextSibling);
+        else entry.marker.parentNode.insertBefore(entry.link, entry.marker.nextSibling);
       }
       priorityNav.hidden = priorityEntries.length === 0;
     }
@@ -532,7 +567,7 @@
     function restorePriorityLinks() {
       for (var i = 0; i < priorityEntries.length; i++) {
         var entry = priorityEntries[i];
-        nav.insertBefore(entry.link, entry.marker.nextSibling);
+        entry.marker.parentNode.insertBefore(entry.link, entry.marker.nextSibling);
       }
       priorityNav.hidden = true;
     }
@@ -544,6 +579,7 @@
       toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
       toggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
       nav.hidden = !open;
+      if (open) nav.scrollTop = 0;
       if (restoreFocus && !open) toggle.focus();
     }
 
@@ -555,7 +591,6 @@
       if (isNarrow) restorePriorityLinks();
       else movePriorityLinksOut();
       moveToolsIntoMenu();
-      labelGroups(nav);
       setOpen(false, menuHadFocus || (isNarrow && priorityHadFocus));
     }
 
@@ -566,6 +601,11 @@
       setOpen(true, false);
       var firstLink = nav.querySelector('a:not([hidden])');
       if (firstLink) firstLink.focus();
+    });
+    document.addEventListener('focusin', function (event) {
+      if (open && !header.contains(event.target) && !event.target.closest('#aifsThemeMenu, .lang-panel')) {
+        setOpen(false, false);
+      }
     });
     nav.addEventListener('click', function (event) {
       if (event.target.closest('a')) setOpen(false, false);
@@ -603,7 +643,7 @@
         for (var i = 0; i < mutations.length; i++) {
           var added = mutations[i].addedNodes;
           for (var j = 0; j < added.length; j++) {
-            if (added[j].tagName === 'A') return labelGroups(nav);
+            if (added[j].tagName === 'A') addGroupedLink(added[j]);
           }
         }
       }).observe(nav, { childList: true });
@@ -641,27 +681,38 @@
 
   function setupBanner() {
     var header = document.querySelector('.site-header');
-    if (!header || !header.parentNode || document.documentElement.hasAttribute('data-poster') || document.querySelector('.site-banner') || bannerDismissed()) return;
-
     var root = document.documentElement;
-    var banner = document.createElement('aside');
-    banner.className = 'site-banner';
-    banner.setAttribute('aria-label', 'Announcement');
+    var banner = document.querySelector('.site-banner');
+    if (!header || !header.parentNode || (banner && !banner.hasAttribute('data-announcement'))) return;
+    if (root.hasAttribute('data-poster') || bannerDismissed()) {
+      if (banner) banner.remove();
+      return;
+    }
+    if (!banner) {
+      banner = document.createElement('aside');
+      banner.className = 'site-banner';
+      banner.setAttribute('aria-label', 'Announcement');
+      header.parentNode.insertBefore(banner, header);
+    }
+    banner.removeAttribute('data-announcement');
     banner.innerHTML = BANNER_HTML;
     adaptRouteTree(banner);
-    header.parentNode.insertBefore(banner, header);
     root.classList.add('has-site-banner');
 
     var height = 0;
     var frame = 0;
+    var previousOffset = -1;
 
     function syncOffset() {
       frame = 0;
       var offset = Math.max(0, height - (window.pageYOffset || root.scrollTop || 0));
+      if (offset === previousOffset) return;
+      previousOffset = offset;
       root.style.setProperty('--site-banner-offset', offset + 'px');
     }
 
     function requestSync() {
+      if (previousOffset === 0 && window.pageYOffset >= height) return;
       if (!frame) frame = window.requestAnimationFrame(syncOffset);
     }
 
@@ -700,11 +751,11 @@
     var bar = document.createElement('nav');
     bar.className = 'site-tabbar';
     bar.setAttribute('aria-label', 'Sections');
-    var current = pageFile(location.href);
+    var current = currentSection();
     var html = '';
     for (var i = 0; i < TAB_ITEMS.length; i++) {
       var item = TAB_ITEMS[i];
-      var active = pageFile(item.href) === current || (item.href.charAt(0) === '/' && location.pathname.indexOf(item.href) === 0);
+      var active = pageFile(item.href) === current;
       html += '<a href="' + item.href + '"' + (active ? ' aria-current="page"' : '') + '>'
         + '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" aria-hidden="true"><path d="' + item.icon + '"/></svg>'
         + '<span>' + item.label + '</span></a>';
