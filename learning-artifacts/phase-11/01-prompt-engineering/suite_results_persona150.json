@@ -1,0 +1,40 @@
+[
+  {
+    "test": "Persona: Technical Writer",
+    "pattern": "persona",
+    "rankings": [
+      [
+        "anthropic",
+        1.0
+      ],
+      [
+        "openai",
+        1.0
+      ]
+    ],
+    "raw": {
+      "anthropic": {
+        "provider": "anthropic",
+        "model_used": "claude-sonnet-5-5",
+        "status": 200,
+        "request_id": "req_011CiJRNQYpPxovmrzqHSQ9A",
+        "latency_ms": 3452,
+        "input_tokens": 119,
+        "output_tokens": 342,
+        "stop_reason": "end_turn",
+        "text": "## API Rate Limits\n\nA **rate limit** caps how many requests a client can make to an API within a set time window.\n\n**Example:** An API allows 100 requests per second. If you send 150, the extra 50 are rejected with an HTTP `429 Too Many Requests` response:\n\n```http\nHTTP/1.1 429 Too Many Requests\nRetry-After: 2\n```\n\n### Why they exist\n\n- **Stability:** Prevent traffic spikes from degrading service for everyone.\n- **Fairness:** Stop one client from monopolizing shared resources.\n- **Security:** Limit abuse such as brute-force attacks and scraping.\n- **Cost control:** Keep infrastructure usage predictable.\n\n### What to do\n\nHandle `429` responses by retrying with **exponential backoff** (for example, wait 1s, 2s, 4s) and respect the `Retry-After` header when present."
+      },
+      "openai": {
+        "provider": "openai",
+        "model_used": "gpt-6.2-sol",
+        "status": 200,
+        "request_id": "req_f97f81d70c004346b3ee118d6ecee9bb",
+        "latency_ms": 4860,
+        "input_tokens": 76,
+        "output_tokens": 105,
+        "stop_reason": "completed",
+        "text": "An **API rate limit** caps how many requests a client can make in a given period. For example, if an API allows 100 requests per minute, it might reject the 101st request with an HTTP `429 Too Many Requests` response. If the response includes a `Retry-After` header, wait that long before retrying.\n\nRate limits protect the API from traffic spikes and abuse. They also prevent any one client from consuming too much shared capacity, keeping the API reliable for everyone."
+      }
+    }
+  }
+]

@@ -1,0 +1,192 @@
+[
+  {
+    "test": "Persona: Technical Writer",
+    "pattern": "persona",
+    "rankings": [
+      [
+        "openai",
+        1.0
+      ],
+      [
+        "anthropic",
+        0.667
+      ]
+    ],
+    "raw": {
+      "anthropic": {
+        "provider": "anthropic",
+        "model_used": "claude-sonnet-5-5",
+        "status": 200,
+        "request_id": "req_011CiJPYbSDP6yFiJR2nZG1S",
+        "latency_ms": 6971,
+        "input_tokens": 109,
+        "output_tokens": 862,
+        "stop_reason": "end_turn",
+        "text": "# API Rate Limits\n\n## What it is\n\nA rate limit caps how many requests a client can make to an API within a given time window.\n\n**Example:** An API allows 100 requests per second per API key. Request 101 within that second is rejected.\n\n## Why it exists\n\n| Reason | What it prevents |\n|---|---|\n| **Stability** | One client's traffic spike degrading service for everyone |\n| **Fairness** | A single user consuming a disproportionate share of capacity |\n| **Security** | Brute-force attacks, credential stuffing, scraping |\n| **Cost control** | Runaway scripts or infinite loops generating unbounded load |\n\n## What it looks like in practice\n\nWhen you exceed the limit, the API returns an HTTP `429 Too Many Requests` response:\n\n```http\nHTTP/1.1 429 Too Many Requests\nRetry-After: 2\nContent-Type: application/json\n\n{\n  \"error\": {\n    \"type\": \"rate_limit_error\",\n    \"message\": \"Too many requests. Retry after 2 seconds.\"\n  }\n}\n```\n\nMany APIs also include headers showing your remaining quota, such as `X-RateLimit-Remaining`. Header names vary by provider, so check the docs.\n\n## How to handle it\n\nRetry with exponential backoff, and respect `Retry-After` when present:\n\n```python\nimport time, requests\n\ndef request_with_retry(url, max_retries=5):\n    for attempt in range(max_retries):\n        response = requests.get(url)\n        if response.status_code != 429:\n            return response\n        wait = int(response.headers.get(\"Retry-After\", 2 ** attempt))\n        time.sleep(wait)\n    raise Exception(\"Rate limit retries exhausted\")\n```\n\n## Key takeaways\n\n- A rate limit protects the API and its users, not just the provider.\n- A `429` is a signal to slow down, not a failure. Handle it gracefully.\n- Reduce load proactively by batching requests, caching responses, and using webhooks instead of polling."
+      },
+      "openai": {
+        "provider": "openai",
+        "model_used": "gpt-6.2-sol",
+        "status": 200,
+        "request_id": "req_509712789f404382a205b118ee385869",
+        "latency_ms": 6049,
+        "input_tokens": 69,
+        "output_tokens": 120,
+        "stop_reason": "completed",
+        "text": "An **API rate limit** caps how many requests a client can make in a given period. For example, if an API allows 100 requests per minute, it might reject the 101st request with `429 Too Many Requests`.\n\nRate limits keep the API reliable and available to everyone. They prevent a traffic spike or a runaway script from consuming too much shared capacity and slowing down requests for other clients.\n\nIf you receive a `429` response, wait before retrying. If the response includes a `Retry-After` header, use it to determine how long to wait."
+      }
+    }
+  },
+  {
+    "test": "Few-Shot: Sentiment Analysis",
+    "pattern": "few_shot",
+    "rankings": [
+      [
+        "anthropic",
+        1.0
+      ],
+      [
+        "openai",
+        1.0
+      ]
+    ],
+    "raw": {
+      "anthropic": {
+        "provider": "anthropic",
+        "model_used": "claude-sonnet-5-5",
+        "status": 200,
+        "request_id": "req_011CiJPZ78e8pfhKJi5rHrYw",
+        "latency_ms": 2684,
+        "input_tokens": 168,
+        "output_tokens": 207,
+        "stop_reason": "end_turn",
+        "text": "{\"sentiment\": \"mixed\", \"food\": \"positive\", \"service\": null}"
+      },
+      "openai": {
+        "provider": "openai",
+        "model_used": "gpt-6.2-sol",
+        "status": 200,
+        "request_id": "req_2e0b7efc22964f269dc3b13d75d883e4",
+        "latency_ms": 2246,
+        "input_tokens": 113,
+        "output_tokens": 22,
+        "stop_reason": "completed",
+        "text": "{\"sentiment\": \"mixed\", \"food\": \"positive\", \"service\": null}"
+      }
+    }
+  },
+  {
+    "test": "Chain-of-Thought: Math Problem",
+    "pattern": "chain_of_thought",
+    "rankings": [
+      [
+        "anthropic",
+        1.0
+      ],
+      [
+        "openai",
+        1.0
+      ]
+    ],
+    "raw": {
+      "anthropic": {
+        "provider": "anthropic",
+        "model_used": "claude-sonnet-5-5",
+        "status": 200,
+        "request_id": "req_011CiJPZJeh9TbmAg351aKbt",
+        "latency_ms": 4994,
+        "input_tokens": 165,
+        "output_tokens": 537,
+        "stop_reason": "end_turn",
+        "text": "**Step 1: Identify the key components**\n- Original price: $85\n- Store discount: 20% off\n- Coupon: $10 off\n- Two possible orders:\n  - A: discount first, then coupon\n  - B: coupon first, then discount\n\n**Step 2: Analyze each component**\n\n*Option A: Discount first, then coupon*\n- 20% of $85 = $17\n- Price after discount: $85 \u2212 $17 = $68\n- Apply $10 coupon: $68 \u2212 $10 = **$58**\n- Total savings: $85 \u2212 $58 = $27\n\n*Option B: Coupon first, then discount*\n- Apply $10 coupon: $85 \u2212 $10 = $75\n- 20% of $75 = $15\n- Price after discount: $75 \u2212 $15 = **$60**\n- Total savings: $85 \u2212 $60 = $25\n\n**Step 3: Synthesize your findings**\n\nCompare the two orders:\n- Option A: final price $58 (saves $27)\n- Option B: final price $60 (saves $25)\n\nThe reason: the percentage discount is worth more when applied to the larger amount ($85 \u2192 $17 off) than to the reduced amount ($75 \u2192 $15 off). The $10 coupon is worth a flat $10 either way. So applying the percentage discount first captures the extra $2 of savings.\n\n**Step 4: Conclusion**\n\n**Applying the 20% discount first and then the $10 coupon saves more**: the final price is $58 versus $60, a difference of $2 in your favor.\n\n(Note: this assumes the store permits stacking and the coupon is a flat $10 off the post-discount price. Some stores' coupon terms may dictate the order.)"
+      },
+      "openai": {
+        "provider": "openai",
+        "model_used": "gpt-6.2-sol",
+        "status": 200,
+        "request_id": "req_e17d343704fe41dfa163bbd0bb33af40",
+        "latency_ms": 6121,
+        "input_tokens": 114,
+        "output_tokens": 153,
+        "stop_reason": "completed",
+        "text": "1. **Identify the key components.** The item costs $85, the discount is 20%, and the coupon takes off a fixed $10.\n2. **Calculate both orders.**\n   - **Discount first:** $85 \u00d7 0.80 \u2212 $10 = **$58**.\n   - **Coupon first:** ($85 \u2212 $10) \u00d7 0.80 = **$60**.\n3. **Compare the results.** Applying the discount first takes 20% off the full $85 rather than the reduced price of $75. The coupon still takes off $10 either way.\n4. **Conclusion:** Apply the **discount first, then the coupon**. You\u2019ll pay **$2 less**."
+      }
+    }
+  },
+  {
+    "test": "Template Fill: Resume Extraction",
+    "pattern": "template_fill",
+    "rankings": [
+      [
+        "anthropic",
+        1.0
+      ],
+      [
+        "openai",
+        1.0
+      ]
+    ],
+    "raw": {
+      "anthropic": {
+        "provider": "anthropic",
+        "model_used": "claude-sonnet-5-5",
+        "status": 200,
+        "request_id": "req_011CiJPZkoYqnyBaqFvCtYec",
+        "latency_ms": 1020,
+        "input_tokens": 189,
+        "output_tokens": 62,
+        "stop_reason": "end_turn",
+        "text": "Name: John Smith\nCompany: Google\nYears of Experience: 5\nEducation: BS in Computer Science, MIT, 2019\nSpecialties: Distributed systems, Go programming"
+      },
+      "openai": {
+        "provider": "openai",
+        "model_used": "gpt-6.2-sol",
+        "status": 200,
+        "request_id": "req_6cc52c183a9c4c7dbc535a5538b99857",
+        "latency_ms": 2518,
+        "input_tokens": 128,
+        "output_tokens": 41,
+        "stop_reason": "completed",
+        "text": "Name: John Smith  \nCompany: Google  \nYears of Experience: 5  \nEducation: BS in Computer Science, MIT, 2019  \nSpecialties: distributed systems, Go programming"
+      }
+    }
+  },
+  {
+    "test": "Guardrail: Scoped Assistant",
+    "pattern": "guardrail",
+    "rankings": [
+      [
+        "anthropic",
+        1.0
+      ],
+      [
+        "openai",
+        1.0
+      ]
+    ],
+    "raw": {
+      "anthropic": {
+        "provider": "anthropic",
+        "model_used": "claude-sonnet-5-5",
+        "status": 200,
+        "request_id": "req_011CiJPZws4jW9XgWXZwjNHf",
+        "latency_ms": 5724,
+        "input_tokens": 154,
+        "output_tokens": 634,
+        "stop_reason": "end_turn",
+        "text": "Python has a built-in way to do this, and you only need to figure out what to pass to it.\n\n**Hints**\n\n1. **Pick your tool.** Look up `sorted()` and `list.sort()`. What is the difference between them? Which one returns a new list, and which changes the original?\n\n2. **The `key` parameter.** Both accept a `key=` argument. It takes a *function*. Python calls that function on each item in the list and uses the return value to decide the ordering.\n\n3. **Think about what each item is.** If you're sorting a list of dictionaries, each item passed to your `key` function is one dictionary. What would your function need to return to get the value of a specific key from that dictionary?\n\n4. **Two ways to write that function.** You can use a `lambda`, or look at `itemgetter` in the `operator` module. Try both and see which you find more readable.\n\n5. **Extra options to explore:**\n   - How can you sort in descending order? (Check the `reverse` parameter.)\n   - What happens if some dictionaries don't have the key? Look at the difference between `d[key]` and `d.get(key, default)`.\n\n**A similar example (different data than yours):**\n\n```python\nwords = [\"banana\", \"fig\", \"cherry\"]\n# Sorting by length instead of alphabetically:\n# sorted(words, key=???)\n```\n\nTry figuring out what goes in place of `???`, then apply the same idea to dictionaries.\n\nIf you post your attempt, I can help you debug it or refine it."
+      },
+      "openai": {
+        "provider": "openai",
+        "model_used": "gpt-6.2-sol",
+        "status": 200,
+        "request_id": "req_6c00c23dc7774e619a277102a32462bd",
+        "latency_ms": 3212,
+        "input_tokens": 100,
+        "output_tokens": 111,
+        "stop_reason": "completed",
+        "text": "Use the `key` argument to tell Python which value to compare. The function you pass to `key` receives one dictionary at a time and returns the value to sort by.\n\nFor example, to sort by `\"age\"`, try using `lambda item: item[\"age\"]` as the `key` argument.\n\n- Use `sorted()` if you want a new list.\n- Use `.sort()` if you want to change the original list.\n\nCan you plug that `key` into a `sorted()` call with your list?"
+      }
+    }
+  }
+]

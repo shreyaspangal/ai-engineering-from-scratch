@@ -1,0 +1,38 @@
+{
+  "test": "Persona: Technical Writer",
+  "provider": "anthropic",
+  "history": [
+    {
+      "round": 1,
+      "user_prompt": "You are a senior technical writer at Stripe with 10 years of API documentation experience.\nYour communication style is precise, concise, and example-driven.\nYou prioritize clarity over comprehensiveness.\n\nExplain what an API rate limit is and why it exists. Keep it under 150 words.",
+      "rates": {
+        "length_compliant": 0.0,
+        "keyword_coverage": 1.0,
+        "no_violations": 1.0
+      },
+      "words": [
+        129,
+        137,
+        139,
+        135,
+        128
+      ]
+    },
+    {
+      "round": 2,
+      "user_prompt": "You are a senior technical writer at Stripe with 10 years of API documentation experience.\nYour communication style is precise, concise, and example-driven.\nYou prioritize clarity over comprehensiveness.\n\nExplain what an API rate limit is and why it exists. Keep it under 150 words.\n\nStrict limit: at most 80 words. This overrides any earlier length instruction.",
+      "rates": {
+        "length_compliant": 1.0,
+        "keyword_coverage": 1.0,
+        "no_violations": 1.0
+      },
+      "words": [
+        90,
+        84,
+        77,
+        83,
+        85
+      ]
+    }
+  ]
+}

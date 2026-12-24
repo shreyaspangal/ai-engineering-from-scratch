@@ -1,0 +1,120 @@
+{
+  "test": "Persona: Technical Writer",
+  "runs": 5,
+  "raw": {
+    "anthropic": [
+      {
+        "provider": "anthropic",
+        "model_used": "claude-sonnet-5-5",
+        "status": 200,
+        "request_id": "req_011CiKBMcP4ag7MChofdi5D9",
+        "latency_ms": 4856,
+        "input_tokens": 119,
+        "output_tokens": 375,
+        "stop_reason": "end_turn",
+        "text": "# API Rate Limits\n\nA **rate limit** caps how many requests a client can send to an API within a set time window.\n\n**Example:** An API allows 100 requests per second. If your code sends 150 in one second, the extra 50 are rejected with an HTTP `429 Too Many Requests` response:\n\n```json\n{\n  \"error\": {\n    \"type\": \"rate_limit_error\",\n    \"message\": \"Too many requests. Retry after 2 seconds.\"\n  }\n}\n```\n\n## Why they exist\n\n- **Stability:** One client's traffic spike can't degrade service for everyone else.\n- **Fairness:** Capacity is shared evenly across users.\n- **Security:** Limits blunt brute-force attacks, credential stuffing, and abuse.\n- **Cost control:** Limits keep infrastructure usage predictable.\n\n## What to do\n\nHandle `429` responses by retrying with **exponential backoff**: wait 1s, then 2s, then 4s, and so on. Also check the `Retry-After` header if the API provides one."
+      },
+      {
+        "provider": "anthropic",
+        "model_used": "claude-sonnet-5-5",
+        "status": 200,
+        "request_id": "req_011CiKBN8Fuq7oSBhPyFjZv5",
+        "latency_ms": 3364,
+        "input_tokens": 119,
+        "output_tokens": 319,
+        "stop_reason": "end_turn",
+        "text": "# API Rate Limits\n\nA **rate limit** caps the number of requests a client can make to an API within a set time window.\n\n**Example:** If an API allows 100 requests per second, request #101 in that second fails with an HTTP `429 Too Many Requests` response:\n\n```http\nHTTP/1.1 429 Too Many Requests\nRetry-After: 2\n```\n\n**Why they exist:**\n\n- **Reliability:** One client's traffic spike can't degrade service for everyone else.\n- **Security:** They limit brute-force attacks and credential stuffing.\n- **Cost control:** They keep infrastructure usage predictable.\n- **Fair usage:** Every client gets equitable access to shared resources.\n\n**What to do:** Handle `429` responses by retrying with exponential backoff, and respect the `Retry-After` header when it's present."
+      },
+      {
+        "provider": "anthropic",
+        "model_used": "claude-sonnet-5-5",
+        "status": 200,
+        "request_id": "req_011CiKBNfR9wbeL5g9unnZ94",
+        "latency_ms": 3627,
+        "input_tokens": 119,
+        "output_tokens": 349,
+        "stop_reason": "end_turn",
+        "text": "# API Rate Limits\n\nA **rate limit** caps how many requests a client can make to an API within a set time window.\n\n**Example:** An API allows 100 requests per second. If you send 101, the extra request fails with an HTTP `429 Too Many Requests` response:\n\n```json\n{\n  \"error\": {\n    \"type\": \"rate_limit_error\",\n    \"message\": \"Too many requests. Retry after 1 second.\"\n  }\n}\n```\n\n## Why they exist\n\n- **Stability:** One client's traffic spike can't degrade service for everyone else.\n- **Fairness:** Resources are shared evenly across users.\n- **Security:** Limits blunt brute-force attacks and abuse.\n- **Cost control:** Capacity stays predictable.\n\n## What to do about them\n\nCatch `429` responses and retry with **exponential backoff**: wait 1s, then 2s, then 4s, and so on. This recovers gracefully without overwhelming the API further."
+      },
+      {
+        "provider": "anthropic",
+        "model_used": "claude-sonnet-5-5",
+        "status": 200,
+        "request_id": "req_011CiKBNvsqGpwkGq9meZEs7",
+        "latency_ms": 4018,
+        "input_tokens": 119,
+        "output_tokens": 370,
+        "stop_reason": "end_turn",
+        "text": "## API Rate Limits\n\nA **rate limit** caps how many requests a client can make to an API within a set time window.\n\n**Example:** An API allows 100 requests per second. Your 101st request in that second fails:\n\n```http\nHTTP/1.1 429 Too Many Requests\nRetry-After: 2\n```\n\n**Why they exist:**\n\n- **Reliability:** One client's traffic spike can't degrade service for everyone else.\n- **Security:** Limits blunt brute-force attacks, credential stuffing, and scraping.\n- **Fairness:** Capacity is shared predictably across users.\n- **Cost control:** Providers can plan infrastructure around expected load.\n\n**What to do when you hit one:**\n\n1. Catch `429` responses.\n2. Wait for the `Retry-After` duration, if provided.\n3. Retry with exponential backoff (for example, 1s, 2s, 4s) plus random jitter.\n\nTreat rate limits as a normal part of API behavior, not an exception."
+      },
+      {
+        "provider": "anthropic",
+        "model_used": "claude-sonnet-5-5",
+        "status": 200,
+        "request_id": "req_011CiKBPE2xCoPy9YxvAJ3Yz",
+        "latency_ms": 5204,
+        "input_tokens": 119,
+        "output_tokens": 367,
+        "stop_reason": "end_turn",
+        "text": "# API Rate Limits\n\nA **rate limit** caps how many requests a client can make to an API within a set time window.\n\n**Example:** An API allows 100 requests per second. Your 101st request in that second fails with:\n\n```\nHTTP/1.1 429 Too Many Requests\nRetry-After: 1\n```\n\n**Why they exist:**\n\n- **Stability:** Prevents one client's traffic spike from degrading service for everyone.\n- **Security:** Limits brute-force attacks and credential stuffing.\n- **Fairness:** Distributes capacity evenly across users.\n- **Cost control:** Protects infrastructure from runaway scripts and accidental infinite loops.\n\n**What to do about it:**\n\n- Handle `429` responses by retrying with exponential backoff.\n- Respect the `Retry-After` header when present.\n- Batch requests or cache responses to reduce call volume.\n\nRate limits are a guardrail, not a penalty. Design your integration to expect them."
+      }
+    ],
+    "openai": [
+      {
+        "provider": "openai",
+        "model_used": "gpt-6.2-sol",
+        "status": 200,
+        "request_id": "req_559fc610f6344e94acf3ed5e771e701b",
+        "latency_ms": 7018,
+        "input_tokens": 76,
+        "output_tokens": 113,
+        "stop_reason": "completed",
+        "text": "An API rate limit caps how many requests a client can make in a given period. For example, if an API allows 100 requests per minute and you send them in 10 seconds, it might reject your next request with an HTTP `429 Too Many Requests` response.\n\nRate limits keep the API reliable. They prevent a single client or a sudden traffic spike from consuming too much capacity, leaving resources available for other clients.\n\nIf a `429` response includes a `Retry-After` header, wait for the indicated time before retrying."
+      },
+      {
+        "provider": "openai",
+        "model_used": "gpt-6.2-sol",
+        "status": 200,
+        "request_id": "req_c6b742fe03ef487fb262389416cf8495",
+        "latency_ms": 7260,
+        "input_tokens": 76,
+        "output_tokens": 120,
+        "stop_reason": "completed",
+        "text": "An API rate limit caps how many requests you can make in a given period. For example, if an API allows 100 requests per minute, it might reject your 101st request with an `HTTP 429 Too Many Requests` response.\n\nRate limits keep the API reliable and responsive for everyone. They prevent a single client\u2014whether it\u2019s experiencing a traffic spike, stuck in a retry loop, or sending abusive traffic\u2014from overwhelming the service.\n\nIf you receive a `429`, wait before retrying. If the response includes a `Retry-After` header, follow it."
+      },
+      {
+        "provider": "openai",
+        "model_used": "gpt-6.2-sol",
+        "status": 200,
+        "request_id": "req_84fb15423dac4a3994dc46e9a0841db1",
+        "latency_ms": 3510,
+        "input_tokens": 76,
+        "output_tokens": 106,
+        "stop_reason": "completed",
+        "text": "An API rate limit caps how many requests you can send in a given period. For example, if an API allows 100 requests per minute, requests above that limit might return `429 Too Many Requests`.\n\nRate limits prevent a single client or a sudden burst of traffic from overwhelming the service. This helps keep the API responsive and available for everyone.\n\nIf you hit a rate limit, wait before retrying. If the response includes a `Retry-After` header, use it to determine when to try again."
+      },
+      {
+        "provider": "openai",
+        "model_used": "gpt-6.2-sol",
+        "status": 200,
+        "request_id": "req_7a884e921cfa415198880c97d0e2af4f",
+        "latency_ms": 3645,
+        "input_tokens": 76,
+        "output_tokens": 104,
+        "stop_reason": "completed",
+        "text": "An API rate limit caps how many requests you can send in a given time period. For example, if an API allows 100 requests per minute, additional requests may receive a `429 Too Many Requests` response.\n\nRate limits keep APIs reliable and responsive. They prevent a single client or sudden burst of traffic from consuming too much capacity and slowing the service for everyone.\n\nIf you receive a `429`, wait before retrying. If the response includes a `Retry-After` header, follow it."
+      },
+      {
+        "provider": "openai",
+        "model_used": "gpt-6.2-sol",
+        "status": 200,
+        "request_id": "req_b4b04fd897ca4ad49b28861205127838",
+        "latency_ms": 4044,
+        "input_tokens": 76,
+        "output_tokens": 108,
+        "stop_reason": "completed",
+        "text": "An API rate limit caps how many requests you can make in a given time. For example, if an API allows 100 requests per minute, it can reject your 101st request with an HTTP `429 Too Many Requests` response.\n\nRate limits keep an API reliable by preventing traffic spikes or a single client from consuming more than its share of capacity.\n\nIf you receive a `429`, wait before retrying. If the response includes a `Retry-After` header, use it to determine how long to wait."
+      }
+    ]
+  }
+}
