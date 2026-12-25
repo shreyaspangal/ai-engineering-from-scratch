@@ -86,11 +86,11 @@ def overall(predictions):
 
 
 if __name__ == "__main__":
-    import json
     import statistics
 
     from builder import build_prompt
-    from harness import score_response
+    from harness import load_json
+    from scoring import score_response
 
     def show(title, old, new, before, after):
         print(f"\n=== {title}")
@@ -128,7 +128,7 @@ if __name__ == "__main__":
     }
 
     def persona_score(file, model):
-        data = json.load(open(file))
+        data = load_json(file)
         test = [t for t in data if t["test"].startswith("Persona")][0]
         return score_response(test["raw"][model]["text"], criteria)["composite_score"]
 
@@ -142,7 +142,7 @@ if __name__ == "__main__":
         )
 
     # The optimizer saved pass rates per check; their average is the round's score.
-    history = json.load(open("optimizer_results.json"))["history"]
+    history = load_json("optimizer_results.json")["history"]
     show(
         "Optimizer round 1 -> 2",
         history[0]["user_prompt"],

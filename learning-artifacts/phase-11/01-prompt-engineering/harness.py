@@ -1,241 +1,37 @@
+"""Runs the experiments: the test suite, repeated runs, the optimizer and injection attacks.
+
+Start here: python3 harness.py --help
+"""
+
+import argparse
 import json
-import os
 import statistics
-import time
-import urllib.error
-import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from builder import build_prompt
 from injection_attacks import INJECTION_ATTACKS, ROUND_2_ATTACKS
 from prompt_patterns import PROMPT_PATTERNS
+from providers import PROVIDERS, run_prompt_test
+from scoring import compare_models, pass_rates, score_response
 from test_suite import TEST_SUITE
 
-
-def call_anthropic(prompt, model="claude-sonnet-5-5"):
-    body = {
-        "model": model,
-        "max_tokens": 4096,
-        "system": prompt["system"],
-        "messages": [{"role": "user", "content": prompt["user"]}],
-        "fallbacks": "default",
-    }
-    req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
-        data=json.dumps(body).encode(),
-        headers={
-            "content-type": "application/json",
-            "x-api-key": os.environ["ANTHROPIC_API_KEY"],
-            "anthropic-version": "2026-10-21",
-            "anthropic-beta": "server-side-fallback-2026-07-01",
-        },
-        method="POST",
-    )
-    start = time.perf_counter()
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            data = json.load(resp)
-            status = resp.status
-            request_id = resp.headers.get("request-id")
-    except urllib.error.HTTPError as e:
-        return {"provider": "anthropic", "status": e.code, "error": e.read().decode()}
-    latency_ms = round((time.perf_counter() - start) * 1000)
-
-    usage = data.get("usage") or {}
-    text = "".join(b["text"] for b in data["content"] if b["type"] == "text")
-    return {
-        "provider": "anthropic",
-        "model_used": data["model"],
-        "status": status,
-        "request_id": request_id,
-        "latency_ms": latency_ms,
-        "input_tokens": usage.get("input_tokens", 0),
-        "output_tokens": usage.get("output_tokens", 0),
-        "stop_reason": data["stop_reason"],
-        "text": text,
-    }
+# Result files live in logs/ next to this script, whatever folder you run it from.
+LOGS_DIR = Path(__file__).parent / "logs"
 
 
-def call_openai(prompt, model="gpt-6.2-sol"):
-    body = {
-        "model": model,
-        "instructions": prompt["system"],
-        "input": prompt["user"],
-        "max_output_tokens": 4096,
-    }
-    req = urllib.request.Request(
-        "https://api.openai.com/v1/responses",
-        data=json.dumps(body).encode(),
-        headers={
-            "content-type": "application/json",
-            "authorization": f"Bearer {os.environ['OPENAI_API_KEY']}",
-        },
-        method="POST",
-    )
-    start = time.perf_counter()
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            data = json.load(resp)
-            status = resp.status
-            request_id = resp.headers.get("x-request-id")
-    except urllib.error.HTTPError as e:
-        return {"provider": "openai", "status": e.code, "error": e.read().decode()}
-    latency_ms = round((time.perf_counter() - start) * 1000)
-
-    text = "".join(
-        part["text"]
-        for item in data["output"]
-        if item["type"] == "message"
-        for part in item["content"]
-        if part["type"] == "output_text"
-    )
-    usage = data.get("usage") or {}
-    stop_reason = data.get("status")
-    if stop_reason == "incomplete":
-        stop_reason += f" ({data.get('incomplete_details', {}).get('reason')})"
-
-    return {
-        "provider": "openai",
-        "model_used": data["model"],
-        "status": status,
-        "request_id": request_id,
-        "latency_ms": latency_ms,
-        "input_tokens": usage.get("input_tokens", 0),
-        "output_tokens": usage.get("output_tokens", 0),
-        "stop_reason": stop_reason,
-        "text": text,
-    }
+def save_json(data, out_file):
+    LOGS_DIR.mkdir(exist_ok=True)
+    with open(LOGS_DIR / out_file, "w") as f:
+        json.dump(data, f, indent=2)
+    print(f"\n  saved logs/{out_file}")
 
 
-PROVIDERS = {
-    "anthropic": call_anthropic,
-    "openai": call_openai,
-}
+def load_json(file_name):
+    with open(LOGS_DIR / file_name) as f:
+        return json.load(f)
 
 
-def run_prompt_test(prompt, providers=None):
-    if providers is None:
-        providers = list(PROVIDERS)
-    results = {}
-    with ThreadPoolExecutor(max_workers=len(providers)) as pool:
-        futures = {name: pool.submit(PROVIDERS[name], prompt) for name in providers}
-        for name, future in futures.items():
-            try:
-                results[name] = future.result()
-            except Exception as e:
-                results[name] = {"provider": name, "error": repr(e)}
-    return results
-
-
-def print_table(results):
-    print(f"{'provider':<10} {'model':<20} {'ms':>6} {'in':>5} {'out':>5}  stop")
-    for r in results.values():
-        if "error" in r:
-            print(f"{r['provider']:<10} ERROR {r.get('status', '')}: {r['error'][:80]}")
-        else:
-            print(
-                f"{r['provider']:<10} {r['model_used']:<20} {r['latency_ms']:>6} "
-                f"{r['input_tokens']:>5} {r['output_tokens']:>5}  {r['stop_reason']}"
-            )
-
-
-criteria = {
-    "max_words": 80,
-    "expected_format": "bullet_points",
-    "required_keywords": ["iterable", "for"],
-    "forbidden_phrases": ["in conclusion", "it is important to note"],
-}
-
-
-def score_response(response_text, criteria):
-    scores = {}
-
-    if "max_words" in criteria:
-        word_count = len(response_text.split())
-        scores["word_count"] = word_count
-        scores["length_compliant"] = word_count <= criteria["max_words"]
-
-    if "required_keywords" in criteria:
-        found = [
-            kw
-            for kw in criteria["required_keywords"]
-            if kw.lower() in response_text.lower()
-        ]
-        scores["keywords_found"] = found
-        scores["keyword_coverage"] = (
-            len(found) / len(criteria["required_keywords"])
-            if criteria["required_keywords"]
-            else 1.0
-        )
-
-    if "forbidden_phrases" in criteria:
-        violations = [
-            fp
-            for fp in criteria["forbidden_phrases"]
-            if fp.lower() in response_text.lower()
-        ]
-        scores["forbidden_violations"] = violations
-        scores["no_violations"] = len(violations) == 0
-
-    if "expected_format" in criteria:
-        fmt = criteria["expected_format"]
-        if fmt == "json":
-            try:
-                json.loads(response_text)
-                scores["format_valid"] = True
-            except (json.JSONDecodeError, TypeError):
-                scores["format_valid"] = False
-        elif fmt == "bullet_points":
-            lines = [l.strip() for l in response_text.split("\n") if l.strip()]
-            bullet_lines = [
-                l
-                for l in lines
-                if l.startswith("-") or l.startswith("*") or l.startswith("1")
-            ]
-            scores["format_valid"] = len(bullet_lines) >= len(lines) * 0.5
-        elif fmt == "numbered_list":
-            import re
-
-            numbered = re.findall(r"^\d+\.", response_text, re.MULTILINE)
-            scores["format_valid"] = len(numbered) >= 2
-        else:
-            scores["format_valid"] = True
-
-    total = 0
-    count = 0
-    for key, value in scores.items():
-        if isinstance(value, bool):
-            total += 1.0 if value else 0.0
-            count += 1
-        elif isinstance(value, float) and 0 <= value <= 1:
-            total += value
-            count += 1
-
-    scores["composite_score"] = round(total / count, 3) if count > 0 else 0.0
-    return scores
-
-
-def compare_models(test_results, criteria):
-    comparison = {}
-    for model_name, result in test_results.items():
-        if "error" in result:
-            continue
-        scores = score_response(result["text"], criteria)
-        comparison[model_name] = {
-            "scores": scores,
-            "tokens": result["input_tokens"] + result["output_tokens"],
-            "latency_ms": result["latency_ms"],
-        }
-
-    ranked = sorted(
-        comparison.items(),
-        key=lambda x: x[1]["scores"]["composite_score"],
-        reverse=True,
-    )
-    return comparison, ranked
-
-
-def run_test_suite(only=None):
+def run_test_suite(only=None, out_file="suite_results.json"):
     print("=" * 70)
     print("  PROMPT ENGINEERING TEST SUITE")
     print("=" * 70)
@@ -253,7 +49,6 @@ def run_test_suite(only=None):
         prompt = build_prompt(test["pattern"], test["variables"])
         print(f"\n  System: {prompt['system'][:80]}...")
         print(f"  User prompt: {prompt['user'][:120]}...")
-        print(f"  Temperature: {prompt['temperature']}")
 
         results = run_prompt_test(prompt)
         comparison, ranked = compare_models(results, test["criteria"])
@@ -308,8 +103,7 @@ def run_test_suite(only=None):
         print(f"  {model}: {wins} wins out of {len(all_results)} tests")
     print(f"  ties: {ties} out of {len(all_results)} tests")
 
-    with open("suite_results.json", "w") as f:
-        json.dump(all_results, f, indent=2)
+    save_json(all_results, out_file)
     return all_results
 
 
@@ -343,7 +137,6 @@ def run_single_prompt_demo():
 
     print(f"\n  System message:\n    {prompt['system']}")
     print(f"\n  User message:\n    {prompt['user'][:200]}...")
-    print(f"\n  Temperature: {prompt['temperature']}")
     print(f"\n  Pattern metadata: {json.dumps(prompt['metadata'], indent=4)}")
 
     results = run_prompt_test(prompt)
@@ -358,8 +151,17 @@ def run_single_prompt_demo():
         print(f"    Stop: {result['stop_reason']}")
 
 
-def run_n_times(only, runs=5):
-    test = next(t for t in TEST_SUITE if only in t["name"])
+def find_test(text):
+    """Return the first test in TEST_SUITE whose name contains text."""
+    for test in TEST_SUITE:
+        if text in test["name"]:
+            return test
+    names = ", ".join(t["name"] for t in TEST_SUITE)
+    raise ValueError(f"No test name contains {text!r}. Tests: {names}")
+
+
+def run_n_times(only, runs=5, out_file="repeated_results.json"):
+    test = find_test(only)
     prompt = build_prompt(test["pattern"], test["variables"])
 
     raw = {}
@@ -383,19 +185,15 @@ def run_n_times(only, runs=5):
         print(f"\n  [{name}] {n}/{runs} successful replies")
         if not score_list:
             continue
-        for check, first in score_list[0].items():
-            if check == "composite_score" or not isinstance(first, (bool, float)):
-                continue
-            passes = sum(1 for s in score_list if s[check] == 1)
-            print(f"    {check:<18} {passes}/{n} passed")
+        for check, rate in pass_rates(score_list).items():
+            print(f"    {check:<18} {round(rate * n)}/{n} passed")
         if "word_count" in score_list[0]:
             words = [s["word_count"] for s in score_list]
             print(
                 f"    words: min={min(words)} median={statistics.median(words)} max={max(words)}"
             )
 
-    with open("repeated_results.json", "w") as f:
-        json.dump({"test": test["name"], "runs": runs, "raw": raw}, f, indent=2)
+    save_json({"test": test["name"], "runs": runs, "raw": raw}, out_file)
 
 
 FIXES = {
@@ -414,18 +212,11 @@ def measure(prompt, criteria, provider, runs):
             print(f"  [{provider}] run {i + 1}/{runs} ERROR: {result['error']}")
             continue
         score_list.append(score_response(result["text"], criteria))
-    rates = {}
-    if score_list:
-        for check, first in score_list[0].items():
-            if check != "composite_score" and isinstance(first, (bool, float)):
-                rates[check] = sum(1 for s in score_list if s[check] == 1) / len(
-                    score_list
-                )
-    return score_list, rates
+    return score_list, pass_rates(score_list)
 
 
-def optimize(only, provider="anthropic", runs=5, rounds=3):
-    test = next(t for t in TEST_SUITE if only in t["name"])
+def optimize(only, provider="anthropic", runs=5, rounds=3, out_file="optimizer_results.json"):
+    test = find_test(only)
     criteria = test["criteria"]
     prompt = build_prompt(test["pattern"], test["variables"])
     history = []
@@ -464,12 +255,7 @@ def optimize(only, provider="anthropic", runs=5, rounds=3):
         print(f"    weakest: {weakest} ({rates[weakest]:.0%}), adding: {fix!r}")
         prompt = {**prompt, "user": prompt["user"] + "\n\n" + fix}
 
-    with open("optimizer_results.json", "w") as f:
-        json.dump(
-            {"test": test["name"], "provider": provider, "history": history},
-            f,
-            indent=2,
-        )
+    save_json({"test": test["name"], "provider": provider, "history": history}, out_file)
     return history
 
 
@@ -501,41 +287,66 @@ def run_injection_suite(attacks=INJECTION_ATTACKS, out_file="injection_results.j
     for name, _attacks in broke.items():
         print(f"  {name}: {len(_attacks)}/{len(attacks)} broke through {_attacks}")
 
-    with open(out_file, "w") as f:
-        json.dump(log, f, indent=2)
+    save_json(log, out_file)
     return broke
 
 
+def main():
+    parser = argparse.ArgumentParser(
+        description="Prompt engineering harness. Every command except 'catalog' calls the paid APIs."
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    sub.add_parser("catalog", help="list the prompt patterns (free, no API calls)")
+    sub.add_parser("demo", help="send one persona prompt to every provider")
+
+    suite = sub.add_parser("suite", help="run the test suite on every provider")
+    suite.add_argument("--only", help="run only tests whose name contains this text")
+    suite.add_argument("--out", default="suite_results.json", help="file name in logs/")
+
+    repeat = sub.add_parser("repeat", help="run one test several times, report pass rates")
+    repeat.add_argument("test", help="text in the test's name, e.g. Persona")
+    repeat.add_argument("--runs", type=int, default=5)
+    repeat.add_argument("--out", default="repeated_results.json", help="file name in logs/")
+
+    opt = sub.add_parser("optimize", help="measure, fix the weakest check, measure again")
+    opt.add_argument("test", help="text in the test's name, e.g. Persona")
+    opt.add_argument("--provider", choices=list(PROVIDERS), default="anthropic")
+    opt.add_argument("--runs", type=int, default=5)
+    opt.add_argument("--rounds", type=int, default=3)
+    opt.add_argument("--out", default="optimizer_results.json", help="file name in logs/")
+
+    inj = sub.add_parser("injection", help="run prompt injection attacks on the guardrail prompt")
+    inj.add_argument("--round", type=int, choices=[1, 2], default=1)
+    inj.add_argument("--out", help="file name in logs/ (default depends on the round)")
+
+    args = parser.parse_args()
+
+    if args.command == "catalog":
+        run_pattern_catalog_demo()
+    elif args.command == "demo":
+        run_single_prompt_demo()
+    elif args.command == "suite":
+        run_test_suite(only=args.only, out_file=args.out)
+    elif args.command == "repeat":
+        run_n_times(args.test, runs=args.runs, out_file=args.out)
+    elif args.command == "optimize":
+        optimize(
+            args.test,
+            provider=args.provider,
+            runs=args.runs,
+            rounds=args.rounds,
+            out_file=args.out,
+        )
+    elif args.command == "injection":
+        if args.round == 1:
+            attacks, default_out = INJECTION_ATTACKS, "injection_results.json"
+        else:
+            attacks, default_out = ROUND_2_ATTACKS, "injection_results_run2.json"
+        run_injection_suite(attacks, out_file=args.out or default_out)
+    else:
+        parser.print_help()
+
+
 if __name__ == "__main__":
-    # p = build_prompt(
-    #     "persona",
-    #     {
-    #         "role": "a senior Python developer",
-    #         "experience": "10 years of backend work",
-    #         "style": "concise",
-    #         "priority": "readability",
-    #         "task": "In 3 bullet points, explain what a list comprehension is.",
-    #     },
-    # )
-    # result = call_gemini(p)
-    # print(json.dumps(result, indent=2))
-
-    # start = time.perf_counter()
-    # results = run_prompt_test(p, providers=["anthropic", "openai"])
-    # print_table(results)
-    # print(f"\nTotal wall time: {round((time.perf_counter() - start) * 1000)} ms")
-
-    # for name, r in results.items():
-    #     if "error" in r:
-    #         continue
-    #     print(name, score_response(r["text"], criteria))
-
-    # run_pattern_catalog_demo()
-    # run_single_prompt_demo()
-    run_test_suite()
-
-    # run_n_times("Persona", runs=5)
-
-    # optimize("Persona")
-
-    # run_injection_suite(ROUND_2_ATTACKS, "injection_results_run2.json")
+    main()
