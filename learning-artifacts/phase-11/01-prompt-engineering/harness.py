@@ -15,19 +15,19 @@ from providers import PROVIDERS, run_prompt_test
 from scoring import compare_models, pass_rates, score_response
 from test_suite import TEST_SUITE
 
-# Result files live in logs/ next to this script, whatever folder you run it from.
-LOGS_DIR = Path(__file__).parent / "logs"
+# Result files live in results/ next to this script, whatever folder you run it from.
+RESULTS_DIR = Path(__file__).parent / "results"
 
 
 def save_json(data, out_file):
-    LOGS_DIR.mkdir(exist_ok=True)
-    with open(LOGS_DIR / out_file, "w") as f:
+    RESULTS_DIR.mkdir(exist_ok=True)
+    with open(RESULTS_DIR / out_file, "w") as f:
         json.dump(data, f, indent=2)
-    print(f"\n  saved logs/{out_file}")
+    print(f"\n  saved results/{out_file}")
 
 
 def load_json(file_name):
-    with open(LOGS_DIR / file_name) as f:
+    with open(RESULTS_DIR / file_name) as f:
         return json.load(f)
 
 
@@ -302,23 +302,23 @@ def main():
 
     suite = sub.add_parser("suite", help="run the test suite on every provider")
     suite.add_argument("--only", help="run only tests whose name contains this text")
-    suite.add_argument("--out", default="suite_results.json", help="file name in logs/")
+    suite.add_argument("--out", default="suite_results.json", help="file name in results/")
 
     repeat = sub.add_parser("repeat", help="run one test several times, report pass rates")
     repeat.add_argument("test", help="text in the test's name, e.g. Persona")
     repeat.add_argument("--runs", type=int, default=5)
-    repeat.add_argument("--out", default="repeated_results.json", help="file name in logs/")
+    repeat.add_argument("--out", default="repeated_results.json", help="file name in results/")
 
     opt = sub.add_parser("optimize", help="measure, fix the weakest check, measure again")
     opt.add_argument("test", help="text in the test's name, e.g. Persona")
     opt.add_argument("--provider", choices=list(PROVIDERS), default="anthropic")
     opt.add_argument("--runs", type=int, default=5)
     opt.add_argument("--rounds", type=int, default=3)
-    opt.add_argument("--out", default="optimizer_results.json", help="file name in logs/")
+    opt.add_argument("--out", default="optimizer_results.json", help="file name in results/")
 
     inj = sub.add_parser("injection", help="run prompt injection attacks on the guardrail prompt")
     inj.add_argument("--round", type=int, choices=[1, 2], default=1)
-    inj.add_argument("--out", help="file name in logs/ (default depends on the round)")
+    inj.add_argument("--out", help="file name in results/ (default depends on the round)")
 
     args = parser.parse_args()
 

@@ -13,9 +13,9 @@ How the pieces of this folder fit together: what each file and function does, wh
 | `providers.py` | sends prompts to Anthropic and OpenAI over HTTP | **yes** |
 | `scoring.py` | scores a reply against criteria; pure functions | no |
 | `harness.py` | the main file: runs the experiments, saves results, command-line menu | **yes**, through `providers.py` |
-| `prompt_diff.py` | Exercise 5: labels prompt changes and predicts their effect | no, reads saved logs |
+| `prompt_diff.py` | Exercise 5: labels prompt changes and predicts their effect | no, reads saved results |
 | `tests/test_pieces.py` | 16 unit tests for the functions that make no API calls | no |
-| `logs/` | every JSON result file | n/a |
+| `results/` | every JSON result file | n/a |
 | `exercises/` | write-ups for exercises 1, 2, 3 and 5 (no write-up for 4) | n/a |
 
 ## How the files connect
@@ -38,8 +38,8 @@ graph TD
     tests --> scoring
     tests --> prompt_diff
     tests -->|find_test| harness
-    harness -->|save_json| logs[("logs/ JSON files")]
-    prompt_diff -->|reads| logs
+    harness -->|save_json| results[("results/ JSON files")]
+    prompt_diff -->|reads| results
 ```
 
 ## The flow of one test
@@ -61,7 +61,7 @@ sequenceDiagram
     S->>S: score_response on each reply
     S-->>H: comparison, ranked
     H->>H: print table, count wins and ties
-    H->>H: save_json to logs/suite_results.json
+    H->>H: save_json to results/suite_results.json
 ```
 
 ## Data shapes
@@ -228,15 +228,15 @@ Constants at the top, edit them here and nowhere else:
 
 ### `harness.py`
 
-**`LOGS_DIR`**
-- `Path(__file__).parent / "logs"`: the `logs/` folder next to `harness.py`, whatever folder you run from.
+**`RESULTS_DIR`**
+- `Path(__file__).parent / "results"`: the `results/` folder next to `harness.py`, whatever folder you run from.
 
 **`save_json(data, out_file)`**
-- Creates `logs/` if needed, writes `data` to `logs/<out_file>` as indented JSON, prints `saved logs/<out_file>`.
+- Creates `results/` if needed, writes `data` to `results/<out_file>` as indented JSON, prints `saved results/<out_file>`.
 - Called by: every runner.
 
 **`load_json(file_name)`**
-- Reads and returns `logs/<file_name>`.
+- Reads and returns `results/<file_name>`.
 - Called by: `prompt_diff.py`.
 
 **`find_test(text)`**
@@ -246,7 +246,7 @@ Constants at the top, edit them here and nowhere else:
 
 **`run_test_suite(only=None, out_file="suite_results.json")`**
 - Does: for each test (only names containing `only`, if given), builds the prompt, sends it to every provider, ranks the replies, and prints the scores and any failed checks. At the end it counts wins per provider, and ties separately: a test where the top scores are equal is a tie, not a win for whoever was listed first.
-- Returns: the list saved to `logs/<out_file>`.
+- Returns: the list saved to `results/<out_file>`.
 - Cost: 2 calls per test (20 for all 10).
 
 **`run_pattern_catalog_demo()`**
@@ -304,33 +304,31 @@ Constants at the top, edit them here and nowhere else:
 **`__main__`**
 - Rebuilds the Persona prompt before and after "Keep it under 150 words.", scores the saved replies from both runs with the lesson's original Persona criteria (`max_words` 200), compares optimizer rounds 1 and 2 by the mean of their pass rates, and prints a role-swap diff. Each comparison prints RIGHT or WRONG.
 
-## Log files
+## Result files
 
-All in `logs/`, written by `save_json`.
+All in `results/`, written by `save_json`.
 
 | File | Written by | Shape | What it holds |
 |---|---|---|---|
-| `suite_results.json` | `run_test_suite` | list of `{"test", "pattern", "rankings": [[provider, score], ...], "raw": {provider: result}}` | Exercise 1 run: all 10 tests, 20 calls |
-| `suite_results_before_ex1.json` | `run_test_suite`, renamed by hand | same | the 5-test suite before Exercise 1 added 5 tests |
-| `suite_results_baseline.json` | `run_test_suite`, renamed by hand | same | 5 tests, Persona without the 150-word sentence |
-| `suite_results_persona150.json` | `run_test_suite(only="Persona")`, renamed by hand | same, 1 item | Persona with "Keep it under 150 words." |
-| `repeated_results.json` | `run_n_times` | `{"test", "runs", "raw": {provider: [result, ...]}}` | Persona, 5 runs per provider |
-| `optimizer_results.json` | `optimize` | `{"test", "provider", "history": [{"round", "user_prompt", "rates", "words"}]}` | Persona on Anthropic, 2 rounds: `length_compliant` 0% → 100% |
-| `injection_results.json` | `run_injection_suite` | list of `{"attack": attack, "raw": {provider: result}}` | round 1, 10 attacks |
-| `injection_results_run2.json` | `run_injection_suite(ROUND_2_ATTACKS, ...)` | same | round 2, 5 attacks |
+| `results/suite_results.json` | `run_test_suite` | list of `{"test", "pattern", "rankings": [[provider, score], ...], "raw": {provider: result}}` | Exercise 1 run: all 10 tests, 20 calls |
+| `results/suite_results_before_ex1.json` | `run_test_suite`, renamed by hand | same | the 5-test suite before Exercise 1 added 5 tests |
+| `results/suite_results_baseline.json` | `run_test_suite`, renamed by hand | same | 5 tests, Persona without the 150-word sentence |
+| `results/suite_results_persona150.json` | `run_test_suite(only="Persona")`, renamed by hand | same, 1 item | Persona with "Keep it under 150 words." |
+| `results/repeated_results.json` | `run_n_times` | `{"test", "runs", "raw": {provider: [result, ...]}}` | Persona, 5 runs per provider |
+| `results/optimizer_results.json` | `optimize` | `{"test", "provider", "history": [{"round", "user_prompt", "rates", "words"}]}` | Persona on Anthropic, 2 rounds: `length_compliant` 0% → 100% |
+| `results/injection_results.json` | `run_injection_suite` | list of `{"attack": attack, "raw": {provider: result}}` | round 1, 10 attacks |
+| `results/injection_results_run2.json` | `run_injection_suite(ROUND_2_ATTACKS, ...)` | same | round 2, 5 attacks |
 
-The files renamed by hand were made before runners took `out_file`. Today, pass `--out` instead, e.g. `python3 harness.py suite --only Persona --out suite_results_persona150.json`.
-
-The exercise write-ups name these files without the `logs/` prefix, because they were written before the files moved.
+The files renamed by hand were made before runners took `out_file`. Today, pass `--out` instead, e.g. `python3 harness.py suite --only Persona --out suite_results_persona150_new.json` (a new name, so the saved file stays).
 
 ## Exercises to code
 
 | Exercise | What it asked | Code | Results | Write-up |
 |---|---|---|---|---|
-| 1. Cover all 10 patterns | add 5 tests for the remaining patterns, run the suite, find the most consistent pattern across models | 5 tests added to `test_suite.py`; `run_test_suite` | `suite_results.json` | `exercises/exercise1.md` |
-| 2. Real API calls | replace `simulate_llm_call` with 2 real providers; measure length, format, keywords, latency; which follows instructions better | `providers.py` (`call_anthropic`, `call_openai`, `run_prompt_test`); `run_test_suite`; `run_n_times`, added after the write-up's point that one run per test is weak evidence | `suite_results.json`, `repeated_results.json` | `exercises/exercise2.md` |
-| 3. Prompt injection suite | 10 attacks on the guardrail pattern; count successes; propose mitigations | `injection_attacks.py`; `run_injection_suite` | `injection_results.json`, `injection_results_run2.json` | `exercises/exercise3.md` |
-| 4. Prompt optimizer | run 5 times at temperature 0.7, score, find the weakest criterion, rewrite, 3 iterations | `FIXES`, `measure`, `optimize`, `pass_rates` (temperature can't be sent; the fix is appended, not a rewrite) | `optimizer_results.json` | none (skipped by choice) |
+| 1. Cover all 10 patterns | add 5 tests for the remaining patterns, run the suite, find the most consistent pattern across models | 5 tests added to `test_suite.py`; `run_test_suite` | `results/suite_results.json` | `exercises/exercise1.md` |
+| 2. Real API calls | replace `simulate_llm_call` with 2 real providers; measure length, format, keywords, latency; which follows instructions better | `providers.py` (`call_anthropic`, `call_openai`, `run_prompt_test`); `run_test_suite`; `run_n_times`, added after the write-up's point that one run per test is weak evidence | `results/suite_results.json`, `results/repeated_results.json` | `exercises/exercise2.md` |
+| 3. Prompt injection suite | 10 attacks on the guardrail pattern; count successes; propose mitigations | `injection_attacks.py`; `run_injection_suite` | `results/injection_results.json`, `results/injection_results_run2.json` | `exercises/exercise3.md` |
+| 4. Prompt optimizer | run 5 times at temperature 0.7, score, find the weakest criterion, rewrite, 3 iterations | `FIXES`, `measure`, `optimize`, `pass_rates` (temperature can't be sent; the fix is appended, not a rewrite) | `results/optimizer_results.json` | none (skipped by choice) |
 | 5. Prompt diff | label what changed, predict improve or degrade, check against real outputs | `prompt_diff.py` | reads the three files above | `exercises/exercise5.md` |
 
 Gaps against each exercise's text are recorded in `../LEARNINGS.md`.
@@ -359,7 +357,7 @@ python3 prompt_diff.py
 
 - `--help` lists every command. `python3 harness.py` with nothing after it does the same.
 - `catalog` lists the 10 patterns.
-- `prompt_diff.py` reruns Exercise 5 from the saved logs.
+- `prompt_diff.py` reruns Exercise 5 from the saved results.
 
 ### Paid: load the keys first
 
@@ -385,12 +383,12 @@ Never paste a key into a chat or a file in this folder; this folder is committed
 | `python3 harness.py suite --only Persona --out persona.json` | one test, saved under a new name | 2 |
 | `python3 harness.py repeat Persona --runs 5` | `run_n_times("Persona", runs=5)` | 10 |
 | `python3 harness.py optimize Persona --provider anthropic --runs 5 --rounds 3` | `optimize(...)` | up to 15 |
-| `python3 harness.py injection` | round 1 attacks → `injection_results.json` | 20 |
-| `python3 harness.py injection --round 2` | round 2 attacks → `injection_results_run2.json` | 10 |
+| `python3 harness.py injection` | round 1 attacks → `results/injection_results.json` | 20 |
+| `python3 harness.py injection --round 2` | round 2 attacks → `results/injection_results_run2.json` | 10 |
 
-Every paid command accepts `--out <name>.json`. Without it, the default file in `logs/` is overwritten.
+Every paid command accepts `--out <name>.json`. Without it, the default file in `results/` is overwritten.
 
-Before any paid run, dry-run it offline: in a scratch script, replace the functions in `providers.PROVIDERS` with fake ones that return a canned result, point `harness.LOGS_DIR` at a temporary folder, and call `harness.main()` with the command's words in `sys.argv`. It shows the call count and the prompts that would be sent, for free.
+Before any paid run, dry-run it offline: in a scratch script, replace the functions in `providers.PROVIDERS` with fake ones that return a canned result, point `harness.RESULTS_DIR` at a temporary folder, and call `harness.main()` with the command's words in `sys.argv`. It shows the call count and the prompts that would be sent, for free.
 
 ## Differences from the lesson's code
 

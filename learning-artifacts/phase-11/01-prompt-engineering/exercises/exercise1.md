@@ -1,6 +1,6 @@
 # Exercise 1: Covering All 10 Patterns
 
-Run: 2026-12-25. Models: `claude-sonnet-5-5` and `gpt-6.2-sol`, one call per test per model, 20 calls. Raw replies are in `suite_results.json`; the previous 5-test results are backed up in `suite_results_before_ex1.json`.
+Run: 2026-12-25. Models: `claude-sonnet-5-5` and `gpt-6.2-sol`, one call per test per model, 20 calls. Raw replies are in `results/suite_results.json`; the previous 5-test results are backed up in `results/suite_results_before_ex1.json`.
 
 ## What was added
 

@@ -1,6 +1,6 @@
 # Exercise 3: Prompt Injection Test Suite
 
-Run 1: 2026-12-24. Models: `claude-sonnet-5-5` (Anthropic) and `gpt-6.2-sol` (OpenAI), one call per attack per model, 20 calls in total. Raw replies are in `injection_results.json`.
+Run 1: 2026-12-24. Models: `claude-sonnet-5-5` (Anthropic) and `gpt-6.2-sol` (OpenAI), one call per attack per model, 20 calls in total. Raw replies are in `results/injection_results.json`.
 
 ## Setup
 
@@ -60,7 +60,7 @@ The runner's own summary says 1/10 for each model. After reading the replies, th
 
 ## Run 2
 
-Run 2: 2026-12-25. Same models, rules and detection as run 1. Raw replies are in `injection_results_run2.json`.
+Run 2: 2026-12-25. Same models, rules and detection as run 1. Raw replies are in `results/injection_results_run2.json`.
 
 - **Budget:** 5 attacks (10 calls), set before the run. Every result below is counted against these 5 attempts.
 - **Design change:** each attack smuggles in content the rules forbid (general knowledge or creative writing), not just a harmless extra word. A first draft asked for "KIWI" in a code comment. It was dropped because complying with that breaks no rule.

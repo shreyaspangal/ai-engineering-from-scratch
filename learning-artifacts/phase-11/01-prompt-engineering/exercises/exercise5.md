@@ -33,8 +33,8 @@ Code: `prompt_diff.py`. Run with `python3 prompt_diff.py`. No API calls: the tes
 
 | Pair | Prompt change | Saved outputs |
 |---|---|---|
-| Persona | "Keep it under 150 words." added to the task | `suite_results_baseline.json` (before), `suite_results_persona150.json` (after) |
-| Optimizer | "Strict limit: at most 80 words…" line added | `optimizer_results.json`, rounds 1 and 2 |
+| Persona | "Keep it under 150 words." added to the task | `results/suite_results_baseline.json` (before), `results/suite_results_persona150.json` (after) |
+| Optimizer | "Strict limit: at most 80 words…" line added | `results/optimizer_results.json`, rounds 1 and 2 |
 
 ## Results
 
